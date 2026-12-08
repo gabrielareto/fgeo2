@@ -122,7 +122,7 @@ census.file = "census1.txt"
 soil.file = "bci-soils-wolf-2015.csv"
 plot.extent = c(0, 1000, 0, 500)  # xmin, xmax, ymin, ymax in metres.
 quadrat.size = 20
-habitat.k = 5L
+habitat.k = 5
 
 # Install the packages for the recipes you want to run.
 # install.packages(c("terra", "interp", "FNN", "whitebox", "cluster",
@@ -631,7 +631,103 @@ many sources of information to include and how much weight to give to
 each one of them. The code here is a template --- users can expand and
 optimize weights as desired. The code here adapts José A. Medina-Vega's
 application of `ClustGeo::hclustgeo()`) during Krabi ForestGEO workshop
-(2026). See Mas et al. (2026). 
+(2026). See Mas et al. (2026).
+
+## Environment + space
+
+The most straightforward approach is to mix environmental distances and
+spatial distances in a balanced way to obtain a map that has an
+environmental interpretation with some spatial contiguity built-in. The
+example recycles the environmental distance object obtained in previous
+code chunks, and calculates spatial distances among the centers of the
+quadrats.
+
+```{r}
+
+# Relative weights
+W.environment = 2/3
+W.space = 1/3
+W = W.environment + W.space
+W.environment = W.environment / W
+W.space = W.space / W
+W.environment
+W.space
+
+# Distances among centers of the quadrats
+x.center <- (quadrats$xmin + quadrats$xmax) / 2
+y.center <- (quadrats$ymin + quadrats$ymax) / 2
+spatial.distance <- dist(cbind(x.center, y.center))
+
+# Scale distances (this is appropriate in general)
+environment.distance <- environment.distance / max(environment.distance, na.rm = TRUE)
+spatial.distance <- spatial.distance / max(spatial.distance, na.rm = TRUE)
+
+# Combine all distances into one
+# (Because of the way they were re-scaled, all weights add up to 1)
+distance <- environment.distance * W.environment + spatial.distance * W.space
+
+# Do the clustering:
+habitat.enviro.sp <- cutree(hclust(distance), k = habitat.k)
+
+table(habitat.enviro.sp)
+terra::plot(habitat_to_raster(habitat.enviro.sp), main = "Environment and space")
+
+
+```
+
+## Environment + space + floristics
+
+This is an alternative way of informing a map using floristics. It uses
+a dissimilarity matrix, and there are *many* indexes for that. Some give
+more weight to rare species, some give more weight to common species,
+etc. If you think adult trees are more representative of environment
+than small trees, then it is probably sensible to calculate floristic
+dissimilarities using a composition matrix of adult trees. The more
+information you add, the more likely you are to get
+residual/uninformative habitas just due to noise and random combinations
+of extremes. Etc. Do due diligence. This is a template using
+easy-to-access code, and not an endorsement of any given way of
+estimating useful floristic dissimilarities.
+
+The environmental and spatial distances are inherited from previous code
+chunk. The relative weights are defined again.
+
+```{r}
+
+# Relative weights
+W.environment = 5
+W.space = 1
+W.compo = 3
+W = W.environment + W.space + W.compo
+W.environment = W.environment / W
+W.space = W.space / W
+W.compo = W.compo / W
+W.environment
+W.space
+W.compo
+
+# Floristic dissimilarity
+# (Scaled, as we did with the environmental and spatial distances)
+floristic.dissimilarity <- vegan::vegdist(composition, method = "horn")
+floristic.dissimilarity <- floristic.dissimilarity / max(floristic.dissimilarity, na.rm = TRUE) 
+
+# Combine all distances into one
+# (Because of the way they were re-scaled, all weights add up to 1)
+distance <- environment.distance * W.environment +
+  spatial.distance * W.space +
+  floristic.dissimilarity * W.compo
+
+# Do the clustering:
+habitat.enviro.sp.compo <- cutree(hclust(distance), k = habitat.k)
+
+table(habitat.enviro.sp.compo)
+terra::plot(habitat_to_raster(habitat.enviro.sp.compo), main = "Environment, space, and composition")
+
+```
+
+Check `ClustGeo` code for some other ideas, nuances, and things you
+could play with (e.g. `wardinit()` to give different weights to
+different quadrats/observations).
 
 # Spatial smoothing (optional) {#sec-smoothing}
 
@@ -657,10 +753,12 @@ original map.
 #| fig-height: 5.5
 
 # Pick one habitat map
-habitats <- habitat.full.environment
+# habitats <- habitat.full.environment
 # habitats <- habitat.legacy
 # habitats <- habitat.fanny
 # habitats <- habitat.ctree
+# habitats <- habitat.enviro.sp
+habitats <- habitat.enviro.sp.compo
 # habitats <- habitat.ecomix  # Fit the full plot before selecting this map.
 
 use.smoothed.map = FALSE  # Set TRUE to use the filtered map below.
@@ -1195,12 +1293,12 @@ saveRDS(list(relative.density = expected, nsim = nsim,
     transformations for ordination of species data. *Oecologia*, 129,
     271--280.
     [doi:10.1007/s004420100716](https://doi.org/10.1007/s004420100716).
-    -   Mas, E., Anderson-Teixeira, K. J., Brändle, J., Davies, S. J., Bin Omar,
-    H., Herrmann, V., Kosugi, Y., McMahon, S. M., Medina-Vega, J. A.,
-    Münchinger, I. K., Sack, L., Yao, T. L., & Kunert, N. (2026). Species
-    spatial distribution is not associated with leaf turgor loss point in an
-    aseasonal wet tropical lowland forest. Biotropica, 58(4), e70230.
-    DOI: 10.1111/btp.70230
+-   Mas, E., Anderson-Teixeira, K. J., Brändle, J., Davies, S. J., Bin
+    Omar, H., Herrmann, V., Kosugi, Y., McMahon, S. M., Medina-Vega, J.
+    A., Münchinger, I. K., Sack, L., Yao, T. L., & Kunert, N. (2026).
+    Species spatial distribution is not associated with leaf turgor loss
+    point in an aseasonal wet tropical lowland forest. Biotropica,
+    58(4), e70230. DOI: 10.1111/btp.70230
 -   Peres-Neto, P. R., Jackson, D. A. & Somers, K. M. (2005). How many
     principal components? Stopping rules for determining the number of
     non-trivial axes revisited. *Computational Statistics & Data
