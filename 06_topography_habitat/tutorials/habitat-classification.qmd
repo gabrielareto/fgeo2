@@ -652,7 +652,8 @@ plot, it uses the cells within the plot. When several labels are equally
 common, the quadrat keeps its original label. All windows use the
 original map.
 
-```{#| label: smooth-habitat-map}
+```{r}
+#| label: smooth-habitat-map
 #| fig-height: 5.5
 
 # Pick one habitat map
