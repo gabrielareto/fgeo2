@@ -37,7 +37,7 @@ editor:
 # Introduction
 
 A habitat map groups places with similar environmental conditions.
-Habitats maps have multiple uses. A common analysis in forest ecology is
+Habitat maps have multiple uses. A common analysis in forest ecology is
 to test for habitat-species associations (e.g. Harms et al. 2001,
 Gunatilleke et al. 2006, Comita et al. 2007, Yamada et al. 2010).
 Habitat maps can also guide analyses by habitat and inform stratified
@@ -76,17 +76,11 @@ ForestGEO plot:
     floristically-informed clustering.
 
 Groups such as palms and dicots may respond to different environmental
-features. The methods to classify habitats may be applied independently
-to different subsets of the individuals. This remains the user's
-responsibiilty: this tutorial does not develop tools to split the
-individuals/species into groups in a consistent or testable way. (Drop
-me a line if you want to do so, it seems an interesting problem...).\
-\
-We use five habitats in the worked examples, as in the old-growth BCI
-association analyses of Harms et al. (2001) and Comita et al. (2007).
-After fitting the maps, choose one to smooth, describe with indicator
-species and use for species--habitat associations. The final comparison
-brings the maps together.
+features. You can apply the methods to each group separately.
+
+Set `habitat.k` for methods that take a target number of classes.
+After fitting the maps, we compare their agreement, indicator species
+and species--habitat associations.
 
 # Data and shared objects {#sec-preparation}
 
@@ -126,7 +120,7 @@ habitat.k = 7
 
 # Install the packages for the recipes you want to run.
 # install.packages(c("terra", "interp", "FNN", "whitebox", "cluster",
-#                    "fgeo.analyze", "partykit", "indicspecies"))
+#                    "fgeo.analyze", "partykit", "vegan", "indicspecies"))
 # whitebox::install_whitebox()  # Install the separate executable once.
 
 input.dir <- file.path(path.to.fgeo2, "data_examples")
@@ -625,24 +619,20 @@ a rough guide to cost as the data grow.
 
 # Flexible distance-based clustering
 
-This approach obtains a distance-like matrix from different sources of
-information (environment, space, floristics, ...). The user decides how
-many sources of information to include and how much weight to give to
-each one of them. The code here is a template --- users can expand and
-optimize weights as desired. The code here adapts José A. Medina-Vega's
-application of `ClustGeo::hclustgeo()`) during Krabi ForestGEO workshop
-(2026). See Mas et al. (2026).
+Choose which distances to combine and how much weight to give each
+one. These examples apply complete linkage to the weighted distances.
+José A. Medina-Vega demonstrated the idea of combining environment and
+space with `ClustGeo::hclustgeo()` at the 2026 ForestGEO workshop in Krabi.
+See Mas et al. (2026) for an application at Pasoh.
 
 ## Environment + space
 
-The most straightforward approach is to mix environmental distances and
-spatial distances in a balanced way to obtain a map that has an
-environmental interpretation with some spatial contiguity built-in. The
-example recycles the environmental distance object obtained in previous
-code chunks, and calculates spatial distances among the centers of the
-quadrats.
+Adding distances between quadrat centres favours spatially compact
+groups. Reuse the environmental distances and set a weight for each
+source.
 
 ```{r}
+#| label: environment-space-classification
 
 # Relative weights
 W.environment = 2/3
@@ -662,8 +652,7 @@ spatial.distance <- dist(cbind(x.center, y.center))
 environment.distance <- environment.distance / max(environment.distance, na.rm = TRUE)
 spatial.distance <- spatial.distance / max(spatial.distance, na.rm = TRUE)
 
-# Combine all distances into one
-# (Because of the way they were re-scaled, all weights add up to 1)
+# Combine the distances using weights that sum to one.
 distance <- environment.distance * W.environment + spatial.distance * W.space
 
 # Do the clustering:
@@ -677,22 +666,16 @@ terra::plot(habitat_to_raster(habitat.enviro.sp), main = "Environment and space"
 
 ## Environment + space + floristics
 
-This is an alternative way of informing a map using floristics. It uses
-a dissimilarity matrix, and there are *many* indexes for that. Some give
-more weight to rare species, some give more weight to common species,
-etc. If you think adult trees are more representative of environment
-than small trees, then it is probably sensible to calculate floristic
-dissimilarities using a composition matrix of adult trees. The more
-information you add, the more likely you are to get
-residual/uninformative habitas just due to noise and random combinations
-of extremes. Etc. Do due diligence. This is a template using
-easy-to-access code, and not an endorsement of any given way of
-estimating useful floristic dissimilarities.
+Add floristic dissimilarity to the same template. Morisita–Horn gives
+more influence to abundant species. If your question is about adult
+trees, you could build the composition matrix from adults. Inspect
+small classes to see whether they represent distinct conditions.
 
-The environmental and spatial distances are inherited from previous code
-chunk. The relative weights are defined again.
+Reuse the environmental and spatial distances from the previous chunk
+and set weights for all three sources.
 
 ```{r}
+#| label: environment-space-floristic-classification
 
 # Relative weights
 W.environment = 5
@@ -709,10 +692,9 @@ W.compo
 # Floristic dissimilarity
 # (Scaled, as we did with the environmental and spatial distances)
 floristic.dissimilarity <- vegan::vegdist(composition, method = "horn")
-floristic.dissimilarity <- floristic.dissimilarity / max(floristic.dissimilarity, na.rm = TRUE) 
+floristic.dissimilarity <- floristic.dissimilarity / max(floristic.dissimilarity, na.rm = TRUE)
 
-# Combine all distances into one
-# (Because of the way they were re-scaled, all weights add up to 1)
+# Combine the distances using weights that sum to one.
 distance <- environment.distance * W.environment +
   spatial.distance * W.space +
   floristic.dissimilarity * W.compo
@@ -729,53 +711,57 @@ Check `ClustGeo` code for some other ideas, nuances, and things you
 could play with (e.g. `wardinit()` to give different weights to
 different quadrats/observations).
 
-# Spatial smoothing (optional) {#sec-smoothing}
+# Compare habitat maps {#sec-compare-maps}
 
-Nearby quadrats often have similar conditions, but automated techniques
-on multivariate data often results in many isolated labels and a map
-with an unrealistic pixelated look. Smoothing can reduce isolated cells
-and make larger patches more contiguous and easier to see and interpret
-ecologically and in the field. On the other hand, spatial smoothing can
-also remove real features. For example, a stream habitat one quadrat
-wide can disappear when most neighbouring quadrats belong to the
-surrounding forest. Compare raw and smoothed maps, and think about
-whether they are realistic and useful, before choosing which one to use.
+List the maps you fitted. Each is a vector named by quadrat ID in the
+order of `quadrats$quadrat_id`. The optional ecomix example covers only
+a corner of the plot.
 
-This is an example template, with just one map. The filter uses each
-quadrat and the eight neighbours in its 3 × 3 window. It replaces the
-habitat with the most common label in that window. At the edge of the
-plot, it uses the cells within the plot. When several labels are equally
-common, the quadrat keeps its original label. All windows use the
-original map.
+```{r}
+#| label: habitat-map-list
+
+habitat.maps <- list(
+	"CTFS/fgeo" = habitat.legacy,
+	"Terrain and soil" = habitat.full.environment,
+	"FANNY" = habitat.fanny,
+	"Floristic tree" = habitat.ctree,
+	"Environment and space" = habitat.enviro.sp,
+	"Environment, space, and floristics" = habitat.enviro.sp.compo
+)
+
+if(exists("habitat.ecomix", inherits = FALSE))
+	habitat.maps$ecomix <- habitat.ecomix
+
+# Maps fitted using the census in this example.
+floristic.maps <- c("Floristic tree", "Environment, space, and floristics", "ecomix")
+```
+
+## Optional spatial smoothing {#sec-smoothing}
+
+A majority filter can remove isolated labels, but it can also erase a
+real feature such as a stream one quadrat wide. The filter uses the most
+common label in each 3 × 3 window of the original map. A tied window
+keeps its central label, and edge windows use only cells inside the plot.
+Set `add.smoothed.map` to include the filtered map in the comparison.
 
 ```{r}
 #| label: smooth-habitat-map
 #| fig-height: 5.5
 
-# Pick one habitat map
-# habitats <- habitat.full.environment
-# habitats <- habitat.legacy
-# habitats <- habitat.fanny
-# habitats <- habitat.ctree
-# habitats <- habitat.enviro.sp
-habitats <- habitat.enviro.sp.compo
-# habitats <- habitat.ecomix  # Fit the full plot before selecting this map.
+map.to.smooth = "Environment, space, and floristics"
+add.smoothed.map = FALSE
 
-use.smoothed.map = FALSE  # Set TRUE to use the filtered map below.
-
-stopifnot(identical(names(habitats), quadrats$quadrat_id),
-	identical(names(habitats), rownames(composition)), !anyNA(habitats))
-
-habitats.original <- habitats
+habitats.original <- habitat.maps[[map.to.smooth]]
+stopifnot(identical(names(habitats.original), quadrats$quadrat_id),
+	!anyNA(habitats.original))
 
 original.map <- habitat_to_raster(habitats.original)
 habitat.key <- terra::levels(original.map)[[1]]
 habitat.labels <- habitat.key$habitat
-original.codes <- terra::values(original.map, mat = FALSE)
+smoothed.codes <- terra::values(original.map, mat = FALSE)
 
-# Each row gives the labels in one window. tabulate() skips NA at the edges.
+# Each row holds the labels in one window. tabulate() skips NA at the edges.
 windows <- terra::focalValues(original.map, w = 3)
-smoothed.codes <- original.codes
 
 for(i in seq_len(nrow(windows)))
 {
@@ -786,119 +772,178 @@ for(i in seq_len(nrow(windows)))
 		smoothed.codes[i] <- most.common
 }
 
-# Back in quadrat order, even when the raster has a different cell order.
-habitats.smoothed <- habitat.labels[smoothed.codes[quadrat.cells]]
-names(habitats.smoothed) <- quadrats$quadrat_id
+habitats.smoothed <- setNames(habitat.labels[smoothed.codes[quadrat.cells]],
+	quadrats$quadrat_id)
 c(changed.quadrats = sum(habitats.smoothed != habitats.original),
 	total.quadrats = length(habitats.original))
 
-smoothed.map <- original.map
-terra::values(smoothed.map) <- smoothed.codes
-levels(smoothed.map) <- habitat.key
-
 old.par <- par(mfrow = c(2, 1))
-terra::plot(original.map, main = "Original map", all_levels = TRUE)
-terra::plot(smoothed.map, main = "After one 3 × 3 filter", all_levels = TRUE)
+terra::plot(original.map, main = "Original map")
+terra::plot(habitat_to_raster(habitats.smoothed), main = "After one 3 × 3 filter")
 par(old.par)
 
-# Switch the map for the rest of the tutorial using the option above.
-habitat.raster <- original.map
-
-if(use.smoothed.map)
+if(add.smoothed.map)
 {
-	habitats <- habitats.smoothed
-	habitat.raster <- smoothed.map
+	smoothed.name <- paste(map.to.smooth, "(smoothed)")
+	habitat.maps[[smoothed.name]] <- habitats.smoothed
+
+	if(map.to.smooth %in% floristic.maps)
+		floristic.maps <- c(floristic.maps, smoothed.name)
 }
 ```
 
-Check how much area each habitat covers and which conditions it
-represents. The table gives class sizes and medians for selected terrain
-variables and Mehlich-3 phosphorus and calcium (mg/kg).
+## Maps and agreement
+
+Compare the boundaries, patch sizes and coverage. Habitat numbers and
+colours are assigned separately for each map.
+
+```{r}
+#| label: compare-habitat-maps
+#| fig-height: 8
+
+plot.columns = 2L
+plot.rows <- ceiling(length(habitat.maps) / plot.columns)
+
+old.par <- par(mfrow = c(plot.rows, plot.columns), mar = c(2, 2, 2, 1))
+for(map.name in names(habitat.maps))
+	terra::plot(habitat_to_raster(habitat.maps[[map.name]]), main = map.name, legend = FALSE)
+par(old.par)
+```
+
+Agreement uses the quadrats labelled in both maps. Of all quadrat pairs
+grouped together in either map, what fraction are grouped together in
+both? A value of 1 means the maps group the same quadrats, regardless of
+the labels. The value is undefined when neither map groups any pair
+together.
+
+```{r}
+#| label: habitat-agreement
+
+if(length(habitat.maps) > 1L)
+{
+	map.pairs <- combn(names(habitat.maps), 2)
+	agreement <- data.frame(map.1 = map.pairs[1, ], map.2 = map.pairs[2, ],
+		shared.quadrats = NA_integer_, agreement = NA_real_)
+
+	for(i in seq_len(nrow(agreement)))
+	{
+		overlap <- table(habitat.maps[[agreement$map.1[i]]],
+			habitat.maps[[agreement$map.2[i]]])
+
+		# A group of n quadrats contains choose(n, 2) pairs.
+		together.both <- sum(choose(overlap, 2))
+		together.either <- sum(choose(rowSums(overlap), 2)) +
+			sum(choose(colSums(overlap), 2)) - together.both
+
+		agreement$shared.quadrats[i] <- sum(overlap)
+		if(together.either > 0)
+			agreement$agreement[i] <- together.both / together.either
+	}
+
+	knitr::kable(agreement, digits = 2, row.names = FALSE)
+}
+```
+
+Check class areas and median environmental values for any map. To assess
+the effect of a single choice, use the same quadrats, clustering method
+and number of classes, and change one input or weight at a time.
 
 ```{r}
 #| label: habitat-environmental-profiles
+#| code-fold: true
 
+profile.map = "Environment, space, and floristics"
 profile.columns = c("elevation_m", "slope_deg", "tpi_m", "soil_M3P", "soil_M3Ca")
 
+labels <- habitat.maps[[profile.map]]
 profiles <- aggregate(environment[, profile.columns, drop = FALSE],
-	by = list(habitat = habitats), FUN = median)
-
-sizes <- table(habitats)
-profiles$quadrats <- as.integer(sizes[as.character(profiles$habitat)])
+	by = list(habitat = labels), FUN = median)
+profiles$quadrats <- as.integer(table(labels)[as.character(profiles$habitat)])
 profiles$area_ha <- profiles$quadrats * quadrat.size^2 / 10000
 
 knitr::kable(profiles, digits = 2, row.names = FALSE)
 ```
 
-# Indicator species {#sec-indicators}
+## Indicator species {#sec-indicators}
 
-An indicator species is common across quadrats of a habitat and
-concentrated in that habitat. `indicspecies::strassoc()` describes both
-properties with `IndVal.g`. It uses the mean abundance in each habitat
-to measure concentration, so habitats can have different numbers of
-quadrats. The score is the square root of the product of concentration
-and the fraction of quadrats in the habitat where the species occurs (De
-Cáceres and Legendre, 2009).
+An indicator species is frequent within a habitat and concentrated
+there. `indicspecies::strassoc()` returns the square root of the
+indicator value with `IndVal.g` (De Cáceres and Legendre, 2009). Each row
+of the table shows the top indicators for one habitat. For a partial map,
+the scores and abundance cutoff use only labelled quadrats.
 
 ```{r}
 #| label: indicator-species
 
-minimum.indicator.abundance = 1L  # Individuals in the whole plot.
-number.to.show = 3L               # Species to show per habitat.
+minimum.indicator.abundance = 1L  # Individuals in the classified quadrats.
+number.to.show = 3L                # Species to show per habitat.
 
-keep <- colSums(composition) >= minimum.indicator.abundance
-stopifnot(any(keep), identical(names(habitats), rownames(composition)))
+indicator.scores <- list()
+top.indicators <- list()
 
-groups <- factor(habitats)
-indicator.values <- indicspecies::strassoc(composition[, keep, drop = FALSE],
-	cluster = as.integer(groups), func = "IndVal.g")
-colnames(indicator.values) <- levels(groups)
-
-# Keep the full score matrix. Show the highest positive scores for each habitat.
-top.indicators <- vector("list", ncol(indicator.values))
-
-for(h in seq_len(ncol(indicator.values)))
+for(map.name in names(habitat.maps))
 {
-	scores <- indicator.values[, h]
-	best <- order(scores, decreasing = TRUE)
-	best <- head(best[scores[best] > 0], number.to.show)
+	labels <- habitat.maps[[map.name]]
+	stopifnot(identical(names(labels), rownames(composition)))
 
-	top.indicators[[h]] <- data.frame(habitat = rep(colnames(indicator.values)[h], length(best)),
-		species = rownames(indicator.values)[best], indicator = scores[best])
+	mapped <- !is.na(labels)
+	groups <- factor(labels[mapped])
+	counts <- composition[mapped, , drop = FALSE]
+	keep <- colSums(counts) >= minimum.indicator.abundance
+	strongest <- rep("", nlevels(groups))
+
+	if(any(keep))
+	{
+		scores <- indicspecies::strassoc(counts[, keep, drop = FALSE],
+			cluster = as.integer(groups), func = "IndVal.g")
+		dimnames(scores) <- list(species = colnames(counts)[keep], habitat = levels(groups))
+
+		indicator.scores[[map.name]] <- data.frame(map = map.name,
+			as.data.frame(as.table(scores), responseName = "IndVal.g", stringsAsFactors = FALSE))
+
+		for(h in seq_len(ncol(scores)))
+		{
+			values <- scores[, h]
+			best <- order(values, decreasing = TRUE)
+			best <- head(best[which(values[best] > 0)], number.to.show)
+			strongest[h] <- paste(rownames(scores)[best],
+				sprintf("(%.2f)", values[best]), collapse = ", ")
+		}
+	}
+
+	top.indicators[[map.name]] <- data.frame(map = map.name, habitat = levels(groups),
+		quadrats = as.integer(table(groups)), indicators = strongest)
 }
 
+indicator.scores <- do.call(rbind, indicator.scores)
 top.indicators <- do.call(rbind, top.indicators)
-knitr::kable(top.indicators, digits = 2, row.names = FALSE)
+knitr::kable(top.indicators, row.names = FALSE)
 ```
 
-Use the scores to describe each habitat, including habitats fitted with
-these same species. An independent evaluation requires other
-observations. `indicspecies::multipatt()` can also examine combinations
-of habitats (De Cáceres et al., 2010).
+See `indicspecies::multipatt()` for indicators of combinations of
+habitats (De Cáceres et al. 2010).
 
-# Species--habitat associations with torus translations {#sec-association}
+## Species--habitat associations with torus translations {#sec-association}
 
-Harms et al. (2001) moved the habitat map to assess species associations
-at BCI. Here `translate_around_torus()` moves the trees together and
-keeps the quadrats and their habitat labels fixed. Trees that cross one
-edge of the rectangle enter from the opposite edge. Each shift keeps the
-tree pattern intact on the wrapped plot.
+### Inputs and statistic
 
-## Set up an independent fixed-map analysis
+The test keeps the habitat labels fixed and shifts all trees together
+around the rectangular plot (Harms et al. 2001). A tree that crosses an
+edge re-enters at the opposite edge. Every map uses the same shifts. For
+a partial map, the trees still shift across the full plot, and counts
+use the same labelled cells before and after each shift.
 
-Use the selected `habitats` vector, the aligned `composition` matrix and
-the matching `quadrats` table. The original `individuals` table must
-contain `x`, `y` and `species` for all eligible trees counted in the
-matrix. Use the bounds of the full rectangular `plot.extent`, with a
-habitat label for every quadrat.
-
-Choose the map before assessing associations. If the same trees helped
-fit or choose the map, use the labels as descriptions of those trees.
-For an independent test, use data that played no part in choosing or
-fitting the map.
-
-To use a saved map in a separate script, load the objects saved under
+To run this section on its own, supply `habitat.maps` (a named list
+with one or more maps), `quadrats`, `composition`, `individuals`
+(columns `x`, `y` and `species`) and `plot.extent` (xmin, xmax, ymin,
+ymax). Use a complete rectangular grid with shared x and y edges. Each
+map is named by quadrat ID in grid order. The composition matrix and
+point table must count the same individuals. The code below loads
+these inputs for a single saved map from
 [Store results](#sec-storage).
+
+Set `path.to.fgeo2` to the repository path. For the summary table, list
+the maps fitted or chosen using this census in `floristic.maps`.
 
 ```{r}
 #| label: restart-fixed-map-analysis
@@ -908,315 +953,224 @@ path.to.fgeo2 = "/full/path/to/fgeo2"
 map.file = "/full/path/to/habitat-map.rds"
 
 map <- readRDS(map.file)
-habitats <- map$habitats
-composition <- map$composition
+habitat.maps <- list("Selected map" = map$habitats)
 quadrats <- map$quadrats
+composition <- map$composition
 individuals <- map$individuals
 plot.extent <- map$plot.extent
+
+# Use character() here if this census played no part in fitting or choosing the map.
+floristic.maps <- "Selected map"
 ```
 
-## Check a small rectangle by hand
+For each habitat, divide the count of each species by the total count of
+all species in that habitat. This is the relative density statistic of
+Harms et al. (2001), applied here to individuals. The abundance cutoff
+selects which species to report using their abundance in the full plot.
+All eligible trees count toward the denominator. For example, if two
+quadrats each contain only one species, a shift that swaps the quadrats
+changes the first species' share in the first quadrat from 1 to 0.
 
-Put two 20 × 20 m quadrats side by side in a 40 × 20 m rectangle. Two
-trees of species A are in the left quadrat at (5, 5) and (8, 15). Two
-trees of species B are in the right quadrat at (25, 5) and (28, 15). A
-shift of 20 m in x puts A in the right quadrat and B in the left. For
-species A in the left habitat, the observed relative density is 2/2 = 1.
-After the shift it is 0/2 = 0.
+### Run the test
 
-## Specify the statistic
-
-Harms et al. (2001) and the legacy `tt_test()` use relative stem
-density. For each species and habitat, divide the species count by the
-total count of all species in that habitat. Here we count individuals
-using one record per tree. The abundance cutoff selects the species to
-report. All eligible trees contribute to the habitat totals.
-
-`OBS` is the observed share and `EXP` holds the shares from 999 shifts,
-each calculated using its own habitat total. The score `mean(EXP > OBS)`
-is the fraction of shifted shares above the observed share. A habitat
-needs at least one tree for the share to be defined.
+Draw all offsets at once with `translate_around_torus()`. Apply each
+offset to the full tree pattern, count trees once by quadrat, and then
+sum those counts by habitat for every map.
 
 ```{r}
-#| label: torus-options
-
-nsim = 999L
-torus.seed = 123L
-minimum.abundance = 50L  # Minimum number of individuals of a species in the plot.
-tail.cutoff = 0.025      # Proportion in each tail used to assign a label.
-
-stopifnot(nsim >= 1L, nsim == floor(nsim), tail.cutoff > 0, tail.cutoff < 0.5)
-source(file.path(path.to.fgeo2, "03_spatial/R/new/spatial-null-models.R"))
-```
-
-## Align the map, counts and points
-
-Use the quadrat edges to assign trees after each shift. A tree on an
-internal edge belongs to the quadrat to its right or above, as in the
-data preparation.
-
-```{r}
-#| label: torus-align-inputs
+#| label: torus-association-function
 #| code-fold: true
-#| code-summary: "Align the grid and check that the coordinates reproduce the counts"
 
-stopifnot(identical(rownames(composition), quadrats$quadrat_id),
-	identical(names(habitats), quadrats$quadrat_id), !anyNA(habitats))
+source(file.path(path.to.fgeo2, "03_spatial/R/new/spatial-null-models.R"))
 
-# Map each grid position to its row in the quadrat table.
-x.edges <- sort(unique(c(quadrats$xmin, quadrats$xmax)))
-y.edges <- sort(unique(c(quadrats$ymin, quadrats$ymax)))
-nx <- length(x.edges) - 1L
-ny <- length(y.edges) - 1L
-
-qx <- match(quadrats$xmin, x.edges)
-qy <- match(quadrats$ymin, y.edges)
-grid.cells <- cbind(qy, qx)
-
-stopifnot(nrow(quadrats) == nx * ny, !anyDuplicated(grid.cells),
-	all(quadrats$xmax == x.edges[qx + 1L]),
-	all(quadrats$ymax == y.edges[qy + 1L]),
-	all(c(range(x.edges), range(y.edges)) == plot.extent))
-
-grid.rows <- matrix(NA_integer_, nrow = ny, ncol = nx)
-grid.rows[grid.cells] <- seq_len(nrow(quadrats))
-
-# Check that the observed coordinates give the same quadrat counts.
-coordinates <- as.matrix(individuals[, c("x", "y")])
-species.index <- match(individuals$species, colnames(composition))
-
-ix <- findInterval(coordinates[, 1], x.edges, rightmost.closed = TRUE)
-iy <- findInterval(coordinates[, 2], y.edges, rightmost.closed = TRUE)
-stopifnot(all(ix >= 1L & ix <= nx), all(iy >= 1L & iy <= ny), !anyNA(species.index))
-
-quadrat.index <- grid.rows[cbind(iy, ix)]
-count.index <- quadrat.index + (species.index - 1L) * nrow(quadrats)
-point.counts <- matrix(tabulate(count.index, nbins = length(composition)),
-	nrow = nrow(quadrats))
-
-if(!all(point.counts == composition))
-	stop("The coordinates and composition matrix give different quadrat counts.")
-
-# Select the species to report.
-focal.species <- colnames(composition)[colSums(composition) >= minimum.abundance]
-stopifnot(length(focal.species) > 0)
-
-groups <- factor(habitats)
-habitat.index <- as.integer(groups)
-counts.by.habitat <- rowsum(composition, habitat.index)
-habitat.total <- rowSums(counts.by.habitat)
-
-if(any(habitat.total == 0L))
-	stop("Relative density is undefined for a habitat with no observed trees.")
-
-# Divide each habitat row by its total across all species.
-observed <- counts.by.habitat[, focal.species, drop = FALSE] / habitat.total
-rownames(observed) <- levels(groups)
-
-focal.index <- match(individuals$species, focal.species)
-keep <- !is.na(focal.index)
-focal.index <- focal.index[keep]
-```
-
-## Shift the trees
-
-Generate all 999 shifts in one call. Each column of the two coordinate
-matrices gives one shifted tree pattern. The matrices use about 3.8 GB
-for this BCI example. Use each shift's habitat totals to calculate the
-relative densities and store them by habitat, species and shift.
-
-```{r}
-#| label: torus-simulation
-
-torus.mins <- plot.extent[c(1, 3)]
-torus.maxs <- plot.extent[c(2, 4)]
-
-set.seed(torus.seed)
-shifted <- translate_around_torus(coordinates,
-	mins = torus.mins, maxs = torus.maxs, nsim = nsim)
-
-expected <- array(NA_real_, dim = c(dim(observed), nsim),
-	dimnames = c(dimnames(observed), list(NULL)))
-
-# Read each pair of coordinate columns and count trees by habitat.
-for(b in seq_len(nsim))
+test_habitat_associations <- function(habitat.maps, composition, quadrats,
+	individuals, plot.extent, nsim = 999L, minimum.abundance = 50L,
+	tail.cutoff = 0.025)
 {
-	ix <- findInterval(shifted[[1]][, b], x.edges, rightmost.closed = TRUE)
-	iy <- findInterval(shifted[[2]][, b], y.edges, rightmost.closed = TRUE)
-	quadrat.index <- grid.rows[cbind(iy, ix)]
-	shifted.habitat <- habitat.index[quadrat.index]
+	stopifnot(is.matrix(composition), identical(rownames(composition), quadrats$quadrat_id),
+		!anyNA(quadrats$quadrat_id), !anyDuplicated(quadrats$quadrat_id),
+		!is.null(colnames(composition)), !anyDuplicated(colnames(composition)),
+		length(habitat.maps) > 0L, !is.null(names(habitat.maps)),
+		!anyNA(names(habitat.maps)), all(nzchar(names(habitat.maps))),
+		!anyDuplicated(names(habitat.maps)), nsim >= 1L, nsim == floor(nsim),
+		minimum.abundance >= 1L, tail.cutoff > 0, tail.cutoff < 0.5)
 
-	habitat.total <- tabulate(shifted.habitat, nbins = nrow(observed))
-	if(any(habitat.total == 0L))
-		stop("Relative density is undefined for a shifted habitat with no trees.")
+	for(labels in habitat.maps)
+		stopifnot(identical(names(labels), quadrats$quadrat_id), any(!is.na(labels)))
 
-	# Each focal species has one set of slots, one slot per habitat.
-	count.index <- shifted.habitat[keep] + (focal.index - 1L) * nrow(observed)
-	focal.counts <- matrix(tabulate(count.index, nbins = length(observed)),
-		nrow = nrow(observed))
+	focal.species <- colnames(composition)[colSums(composition) >= minimum.abundance]
+	if(length(focal.species) == 0L)
+		stop("No species meets the plot-wide abundance cutoff.")
 
-	expected[, , b] <- focal.counts / habitat.total
+	# Locate each quadrat in the rectangular grid, independent of row order.
+	x.edges <- sort(unique(c(quadrats$xmin, quadrats$xmax)))
+	y.edges <- sort(unique(c(quadrats$ymin, quadrats$ymax)))
+	nx <- length(x.edges) - 1L
+	ny <- length(y.edges) - 1L
+	qx <- match(quadrats$xmin, x.edges)
+	qy <- match(quadrats$ymin, y.edges)
+	grid.cells <- cbind(qy, qx)
+
+	stopifnot(nrow(quadrats) == nx * ny, !anyDuplicated(grid.cells),
+		all(quadrats$xmax == x.edges[qx + 1L]),
+		all(quadrats$ymax == y.edges[qy + 1L]),
+		all(c(range(x.edges), range(y.edges)) == plot.extent))
+
+	grid.rows <- matrix(NA_integer_, nrow = ny, ncol = nx)
+	grid.rows[grid.cells] <- seq_len(nrow(quadrats))
+
+	# Check that the points reproduce the counts. Internal edges go right or up.
+	x <- individuals$x
+	y <- individuals$y
+	ix <- findInterval(x, x.edges, rightmost.closed = TRUE)
+	iy <- findInterval(y, y.edges, rightmost.closed = TRUE)
+	species.index <- match(individuals$species, colnames(composition))
+	stopifnot(all(ix >= 1L & ix <= nx), all(iy >= 1L & iy <= ny), !anyNA(species.index))
+
+	species.offset <- (species.index - 1L) * nrow(quadrats)
+	point.counts <- tabulate(grid.rows[cbind(iy, ix)] + species.offset,
+		nbins = length(composition))
+	if(!all(point.counts == as.vector(composition)))
+		stop("The coordinates and composition matrix give different quadrat counts.")
+
+	relative_density <- function(groups, counts)
+	{
+		mapped <- !is.na(groups)
+		by.habitat <- rowsum(counts[mapped, , drop = FALSE], groups[mapped])
+		totals <- rowSums(by.habitat)
+		totals[totals == 0] <- NA_real_
+		by.habitat[, focal.species, drop = FALSE] / totals
+	}
+
+	groups <- lapply(habitat.maps, factor)
+	observed <- lapply(groups, relative_density, counts = composition)
+	expected <- lapply(observed, function(shares)
+		array(NA_real_, dim = c(dim(shares), nsim), dimnames = c(dimnames(shares), list(NULL))))
+
+	# Translating the origin gives the offsets without storing all shifted points.
+	mins <- plot.extent[c(1, 3)]
+	widths <- plot.extent[c(2, 4)] - mins
+	shifts <- translate_around_torus(matrix(0, nrow = 1L, ncol = 2L),
+		mins = c(0, 0), maxs = widths, nsim = nsim)
+
+	for(b in seq_len(nsim))
+	{
+		shifted.x <- mins[1] + (x + shifts[[1]][1, b] - mins[1]) %% widths[1]
+		shifted.y <- mins[2] + (y + shifts[[2]][1, b] - mins[2]) %% widths[2]
+		ix <- findInterval(shifted.x, x.edges, rightmost.closed = TRUE)
+		iy <- findInterval(shifted.y, y.edges, rightmost.closed = TRUE)
+
+		counts <- tabulate(grid.rows[cbind(iy, ix)] + species.offset,
+			nbins = length(composition))
+		shifted.counts <- matrix(counts, nrow = nrow(quadrats),
+			dimnames = dimnames(composition))
+
+		for(i in seq_along(habitat.maps))
+			expected[[i]][, , b] <- relative_density(groups[[i]], shifted.counts)
+	}
+
+	association <- vector("list", length(habitat.maps))
+
+	for(i in seq_along(habitat.maps))
+	{
+		pairs <- expand.grid(habitat = rownames(observed[[i]]), species = focal.species,
+			KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+		observed.shares <- as.vector(observed[[i]])
+
+		# Each column holds one shift, in the same pair order as the observed shares.
+		shifted.shares <- matrix(expected[[i]], nrow = length(observed.shares))
+		above <- rowMeans(shifted.shares > observed.shares)
+		below <- rowMeans(shifted.shares < observed.shares)
+
+		direction <- rep("neutral", length(observed.shares))
+		direction[is.na(above)] <- NA_character_
+		direction[which(below >= 1 - tail.cutoff)] <- "positive"
+		direction[which(above >= 1 - tail.cutoff)] <- "negative"
+
+		association[[i]] <- data.frame(map = names(habitat.maps)[i], pairs,
+			observed = observed.shares, proportion.above = above, proportion.below = below,
+			association = direction)
+	}
+
+	list(association = do.call(rbind, association), expected = expected)
 }
 ```
 
-## Summarize the associations
+### Compare the associations
 
-At the 2.5% tail cutoff, the association is positive if at least 97.5%
-of the shifted shares are below the observed share. It is negative if at
-least 97.5% are above. Otherwise it is neutral. Equal shares count
-toward neither tail.
+With the cutoff below, a label is positive when at least 97.5% of
+shifted shares are strictly below the observed share. It is negative
+when at least 97.5% are strictly above, and neutral otherwise. Ties
+count toward neither tail.
+If a habitat has no trees in the observed data or in a shift, its
+relative density is undefined and those species–habitat pairs are
+untested.
 
 ```{r}
 #| label: torus-results
 
-association <- expand.grid(habitat = rownames(observed), species = colnames(observed),
-	KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+nsim = 999L              # Number of shared shifts.
+torus.seed = 123L
+minimum.abundance = 50L  # Individuals of a species in the full plot.
+tail.cutoff = 0.025      # Proportion in each tail.
 
-association$observed <- as.vector(observed)
-association$proportion.above <- NA_real_
-association$association <- "neutral"
+set.seed(torus.seed)
+torus <- test_habitat_associations(habitat.maps, composition, quadrats,
+	individuals, plot.extent, nsim = nsim, minimum.abundance = minimum.abundance,
+	tail.cutoff = tail.cutoff)
 
-for(i in seq_len(nrow(association)))
-{
-	obs.share <- association$observed[i]
-	exp.shares <- expected[association$habitat[i], association$species[i], ]
-
-	above <- mean(exp.shares > obs.share)
-	below <- mean(exp.shares < obs.share)
-	association$proportion.above[i] <- above
-
-	if(below >= 1 - tail.cutoff)
-		association$association[i] <- "positive"
-	if(above >= 1 - tail.cutoff)
-		association$association[i] <- "negative"
-}
-
-table(association$association)
-```
-
-We are doing many comparisons and you may be tempted to apply
-Bonferroni-like corrections. Don't do that. Species are strongly
-correlated with each other. Zambrano, Arellano, et al. (2022) contains
-an example on how to choose sensible thresholds for siginficance in
-cases of many correlated tests in species-rich communities.
-
-## Inspect two example null distributions
-
-The vertical line shows the observed relative density. The histogram
-shows the relative densities from the shifts for the same species and
-habitat. Use the table to find the score and label for any pair.
-
-```{r}
-#| label: torus-null-diagnostics
-#| fig-height: 3.5
-
-example.species = "ouralu"  # Ouratea lucens in the BCI species table.
-example.habitats = NULL     # Or select two labels, for example c("2", "4").
-
-examples <- subset(association, species == example.species)
-if(!is.null(example.habitats))
-	examples <- subset(examples, habitat %in% example.habitats)
-
-examples <- head(examples, 2L)
-if(nrow(examples) == 0L)
-	stop("Choose a species and habitat labels from the association table.")
-
-knitr::kable(examples, digits = 3, row.names = FALSE)
-
-old.par <- par(mfrow = c(1, nrow(examples)), mar = c(4, 4, 3, 1))
-
-for(i in seq_len(nrow(examples)))
-{
-	exp.shares <- expected[examples$habitat[i], examples$species[i], ]
-	obs.share <- examples$observed[i]
-
-	hist(exp.shares, xlim = range(c(exp.shares, obs.share)), col = "grey85",
-		main = paste(examples$species[i], "in habitat", examples$habitat[i]),
-		xlab = "Relative density (proportion)")
-	abline(v = obs.share, col = "firebrick", lwd = 2)
-}
-
-par(old.par)
-```
-
-# Compare habitat maps {#sec-compare-maps}
-
-Look for boundaries and patches that appear in several maps. Habitat
-numbers and colours are assigned separately for each method. The blank
-area on the ecomix map lies outside its fitted rectangle.
-
-```{r}
-#| label: compare-habitat-maps
-#| fig-height: 7.5
-
-habitat.maps <- list(
-	"CTFS/fgeo" = habitat.legacy,
-	"Terrain and soil" = habitat.full.environment,
-	"FANNY" = habitat.fanny,
-	"Floristic tree" = habitat.ctree
+torus.summary <- data.frame(
+	map = names(habitat.maps),
+	quadrats = vapply(habitat.maps, function(labels) sum(!is.na(labels)), integer(1)),
+	habitats = vapply(habitat.maps, function(labels) nlevels(factor(labels)), integer(1)),
+	used.flora = names(habitat.maps) %in% floristic.maps,
+	tested = NA_integer_, positive = NA_integer_, negative = NA_integer_,
+	untested.pairs = NA_integer_
 )
 
-if(exists("habitat.ecomix"))
-	habitat.maps$ecomix <- habitat.ecomix
-
-old.par <- par(mfrow = c(3, 2), mar = c(2, 2, 2, 1))
-for(method in names(habitat.maps))
-	terra::plot(habitat_to_raster(habitat.maps[[method]]), main = method, legend = FALSE)
-par(old.par)
-```
-
-Compare each pair of maps where both have labels. Among pairs of
-quadrats placed in the same habitat by either map, agreement is the
-fraction placed together by both. A value of 1 means identical
-groupings, regardless of the habitat numbers.
-
-```{r}
-#| label: habitat-agreement
-
-map.pairs <- combn(names(habitat.maps), 2)
-agreement <- data.frame(map.1 = map.pairs[1, ], map.2 = map.pairs[2, ],
-	quadrats = NA_integer_, agreement = NA_real_)
-
-for(i in seq_len(ncol(map.pairs)))
+for(i in seq_len(nrow(torus.summary)))
 {
-	labels.1 <- habitat.maps[[map.pairs[1, i]]]
-	labels.2 <- habitat.maps[[map.pairs[2, i]]]
-	overlap <- table(labels.1, labels.2)
+	results <- torus$association[torus$association$map == torus.summary$map[i], ]
+	tested <- results[!is.na(results$association), ]
 
-	# A group of n quadrats contains choose(n, 2) pairs.
-	together.both <- sum(choose(overlap, 2))
-	together.either <- sum(choose(rowSums(overlap), 2)) +
-		sum(choose(colSums(overlap), 2)) - together.both
-
-	agreement$quadrats[i] <- sum(overlap)
-	if(together.either > 0)
-		agreement$agreement[i] <- together.both / together.either
+	torus.summary$tested[i] <- length(unique(tested$species))
+	torus.summary$positive[i] <- length(unique(tested$species[tested$association == "positive"]))
+	torus.summary$negative[i] <- length(unique(tested$species[tested$association == "negative"]))
+	torus.summary$untested.pairs[i] <- sum(is.na(results$association))
 }
 
-knitr::kable(agreement, digits = 2, row.names = FALSE)
+knitr::kable(torus.summary, row.names = FALSE)
 ```
 
-It is surprising, or maybe not, the level of agreement between the
-legacy CTFS/fgeo classification, which only looks at three environmental
-variables, and the floristically-informed map, which uses all
-environmental variables and the entire floristic composition. This means
-that those few topographical variables encode much of what is relevant
-for this tree community in particular.
+The positive and negative columns count species with at least one such
+association. A species can occur in both columns. Check coverage and
+class sizes when comparing these counts. More classes give each species
+more chances to be flagged. For individual pairs,
+see `torus$association`. The shifted shares are in `torus$expected`,
+indexed by map, habitat, species and shift.
+
+The indicator scores and torus labels describe the census used here.
+For inference, choose and fit the map independently of the trees being
+tested. The tail cutoff is unadjusted. For an example of choosing
+thresholds with many correlated species, see Zambrano et al. (2022).
 
 # Store results {#sec-storage}
 
-Save the selected map as a categorical `terra` raster. The GeoTIFF
-stores integer codes and the key records the corresponding habitat
-labels. Keep any GeoTIFF sidecars with the raster. The R file stores all
-methods' quadrat labels and the inputs for the selected map.
+Choose a map from the list to export as a categorical raster. Keep the
+GeoTIFF sidecars and the label key with the raster. The RDS also stores
+all map labels and the inputs for the selected map's torus test.
 
 ```{r}
 #| label: store-habitat-map
 
 output.dir = file.path(tempdir(), "fgeo2-habitats")
 # output.dir = "/full/path/to/outputs"  # Use a permanent folder to keep the files.
+map.to.save = "Environment, space, and floristics"
 overwrite = FALSE
 
+habitats <- habitat.maps[[map.to.save]]
+habitat.raster <- habitat_to_raster(habitats)
+habitat.key <- terra::levels(habitat.raster)[[1]]
 dir.create(output.dir, recursive = TRUE, showWarnings = FALSE)
 
 terra::writeRaster(habitat.raster, file.path(output.dir, "habitat-map.tif"),
@@ -1230,20 +1184,19 @@ map <- list(habitats = habitats, habitat.maps = habitat.maps,
 saveRDS(map, file.path(output.dir, "habitat-map.rds"))
 ```
 
-If you ran the indicator or torus analysis, save the results you need.
-Keep `membership.fanny` or the region probabilities if you use those
-methods. They have one row per quadrat and one column per habitat.
+Save the full indicator scores and species–habitat results by map. Keep
+`membership.fanny` or the region probabilities if you need the original
+memberships.
 
 ```{r}
 #| label: store-associations
 
-# Run the lines for the analyses you used.
-write.csv(indicator.values, file.path(output.dir, "indicator-scores.csv"))
-write.csv(association, file.path(output.dir, "species-habitat-associations.csv"),
+write.csv(indicator.scores, file.path(output.dir, "indicator-scores.csv"), row.names = FALSE)
+write.csv(torus$association, file.path(output.dir, "species-habitat-associations.csv"),
 	row.names = FALSE)
 
-saveRDS(list(relative.density = expected, nsim = nsim,
-	seed = torus.seed, tail.cutoff = tail.cutoff),
+saveRDS(list(relative.density = torus$expected, summary = torus.summary,
+	nsim = nsim, seed = torus.seed, tail.cutoff = tail.cutoff),
 	file.path(output.dir, "torus-relative-density.rds"))
 ```
 
