@@ -43,17 +43,21 @@ Gunatilleke et al. 2006, Comita et al. 2007, Yamada et al. 2010).
 Habitat maps can also guide analyses by habitat and inform stratified
 sampling.
 
-The classes depend on what we measure and how we group the measurements.
-Here, we use different techniques to assign habitat labels or a set of
-memberships to each 20 x 20 m quadrat in a ForestGEO plot:
+The categories / labels / classes depend on what we measure and how we
+group the measurements. Here, we use different techniques to assign
+habitat labels or a set of memberships to each 20 x 20 m quadrat in a
+ForestGEO plot:
 
 -   **CTFS/fgeo classification.** This is the historical approach that
     has been used by many ForestGEO plots. It uses
     `fgeo.analyze::fgeo_habitat()` to classify quadrats by elevation,
-    slope and convexity in their original units.
+    slope and convexity in their original units. The underlying code is
+    just `hclust()` and `cutree()` applied to topographic variables.
 -   **Standardized environmental classification.** It uses `prcomp()`,
     `hclust()` and `cutree()` to group quadrats by Euclidean distance in
-    the retained principal component scores.
+    the retained principal component scores. Similar to historical
+    CTFS/fgeo classification but using any number of environmental
+    variables (e.g. topography + soil).
 -   **Fuzzy clustering.** It uses `cluster::fanny()` when quadrats may
     share features with several habitats. The membership scores show
     those transitions (Kaufman and Rousseeuw, 1990).
@@ -64,6 +68,12 @@ memberships to each 20 x 20 m quadrat in a ForestGEO plot:
     `ecomix::regional_mix.multifit()` technique uses tree composition
     and environment to estimate the probability that each quadrat
     belongs to each region (Foster et al., 2013).
+-   **Flexible distance-based clustering**. It uses `hclust()` and
+    `cutree()` on a distance-like matrix that is, in itself, a weighted
+    average of different distances or similarities: environment +
+    spatial distances (as in `ClustGeo::hclustgeo()`), or a combination
+    of environment + space + floristic dissimilarities, to generate a
+    floristically-informed clustering.
 
 Groups such as palms and dicots may respond to different environmental
 features. The methods to classify habitats may be applied independently
@@ -312,8 +322,6 @@ up.to <- which(cumulative.share >= p.var.to.keep)[1L]
 environment.distance <- dist(environment.pca$x[, seq_len(up.to), drop = FALSE])
 ```
 
-\
-
 ## Map habitat labels
 
 Each label vector is named by quadrat ID. Link the labels to the common
@@ -343,9 +351,7 @@ habitat_to_raster <- function(habitats)
 }
 ```
 
-# Environment-only classifications
-
-## CTFS/fgeo classification of topography {#sec-legacy}
+# CTFS/fgeo classification of topography {#sec-legacy}
 
 `fgeo.analyze::fgeo_habitat()` calculates mean elevation, convexity and
 slope. It then uses Euclidean distance, complete linkage and a fixed
@@ -391,7 +397,7 @@ table(habitat.legacy)
 terra::plot(habitat_to_raster(habitat.legacy), main = "CTFS/fgeo")
 ```
 
-## Standardized environmental classification
+# Standardized environmental classification
 
 If one has more than the elevation profile, it is reasonable/advisable
 to use more (even all) environmental variables. This section shows how
@@ -414,7 +420,7 @@ table(habitat.full.environment)
 terra::plot(habitat_to_raster(habitat.full.environment), main = "Terrain and soil")
 ```
 
-## Fuzzy environmental classes with FANNY {#sec-fanny}
+# Fuzzy environmental classes with FANNY {#sec-fanny}
 
 FANNY can use a distance matrix directly. Pass the same PCA distances to
 compare fuzzy and hard classifications in the same space. Each quadrat
@@ -444,13 +450,11 @@ Check convergence and the number of hard habitats. If memberships are
 nearly equal everywhere or some hard classes disappear, try a lower
 `membership.exponent` or a smaller `habitat.k`.
 
-# Floristically-informed classifications
+# Conditional inference tree {#sec-ctree}
 
-These techniques use floristic composition to find environmental
+This technique uses floristic composition to find environmental
 differences that matter for the sampled community. Choose composition
 data that match your ecological question.
-
-## Conditional inference tree {#sec-ctree}
 
 A tree splits the quadrats into groups by environmental rules, such as
 an elevation threshold. Su et al. (2010) used a multivariate regression
@@ -521,7 +525,7 @@ environmental values. The split tests guide the fit. Check predictions
 with held-out spatial blocks if you need evidence that the rules work at
 new locations (Roberts et al., 2017).
 
-## Optional probabilistic regions {#sec-rcp}
+# Probabilistic regions {#sec-rcp}
 
 Regions of Common Profile use a mixture model to relate composition to
 environment (Foster et al., 2013). The membership probabilities below
@@ -619,25 +623,37 @@ marks a failed start. Some converged fits can leave regions empty, so
 also check the habitat counts. Timing progressively larger subsets gives
 a rough guide to cost as the data grow.
 
-# Spatial smoothing {#sec-smoothing}
+# Flexible distance-based clustering
 
-Nearby quadrats often have similar conditions. Smoothing can reduce
-isolated cells and make larger patches more contiguous and easier to see
-and interpret ecologically and in the field. However, spatial smoothing
-can also remove real features. For example, a stream habitat one quadrat
+This approach obtains a distance-like matrix from different sources of
+information (environment, space, floristics, ...). The user decides how
+many sources of information to include and how much weight to give to
+each one of them. The code here is a template --- users can expand and
+optimize weights as desired. The code here adapts José A. Medina-Vega's
+application of `ClustGeo::hclustgeo()`) during Krabi ForestGEO workshop
+(2026). See Mas et al. (2026). 
+
+# Spatial smoothing (optional) {#sec-smoothing}
+
+Nearby quadrats often have similar conditions, but automated techniques
+on multivariate data often results in many isolated labels and a map
+with an unrealistic pixelated look. Smoothing can reduce isolated cells
+and make larger patches more contiguous and easier to see and interpret
+ecologically and in the field. On the other hand, spatial smoothing can
+also remove real features. For example, a stream habitat one quadrat
 wide can disappear when most neighbouring quadrats belong to the
 surrounding forest. Compare raw and smoothed maps, and think about
 whether they are realistic and useful, before choosing which one to use.
 
-Choose a map in the first line below. The rest of the tutorial evaluates
-this one map. To compare alternative maps, repeat these sections for
-each one using the same quadrats and species data. Class sizes,
-environmental profiles and indicator species can help you choose a
-useful number of habitats. Choose your map before using species data to
-test associations with it.
+This is an example template, with just one map. The filter uses each
+quadrat and the eight neighbours in its 3 × 3 window. It replaces the
+habitat with the most common label in that window. At the edge of the
+plot, it uses the cells within the plot. When several labels are equally
+common, the quadrat keeps its original label. All windows use the
+original map.
 
-```{r}
-#| label: choose-habitat-map
+```{#| label: smooth-habitat-map}
+#| fig-height: 5.5
 
 # Pick one habitat map
 habitats <- habitat.full.environment
@@ -652,17 +668,6 @@ stopifnot(identical(names(habitats), quadrats$quadrat_id),
 	identical(names(habitats), rownames(composition)), !anyNA(habitats))
 
 habitats.original <- habitats
-```
-
-The filter uses each quadrat and the eight neighbours in its 3 × 3
-window. It replaces the habitat with the most common label in that
-window. At the edge of the plot, it uses the cells within the plot. When
-several labels are equally common, the quadrat keeps its original label.
-All windows use the original map.
-
-```{r}
-#| label: smooth-habitat-map
-#| fig-height: 5.5
 
 original.map <- habitat_to_raster(habitats.original)
 habitat.key <- terra::levels(original.map)[[1]]
@@ -1189,6 +1194,12 @@ saveRDS(list(relative.density = expected, nsim = nsim,
     transformations for ordination of species data. *Oecologia*, 129,
     271--280.
     [doi:10.1007/s004420100716](https://doi.org/10.1007/s004420100716).
+    -   Mas, E., Anderson-Teixeira, K. J., Brändle, J., Davies, S. J., Bin Omar,
+    H., Herrmann, V., Kosugi, Y., McMahon, S. M., Medina-Vega, J. A.,
+    Münchinger, I. K., Sack, L., Yao, T. L., & Kunert, N. (2026). Species
+    spatial distribution is not associated with leaf turgor loss point in an
+    aseasonal wet tropical lowland forest. Biotropica, 58(4), e70230.
+    DOI: 10.1111/btp.70230
 -   Peres-Neto, P. R., Jackson, D. A. & Somers, K. M. (2005). How many
     principal components? Stopping rules for determining the number of
     non-trivial axes revisited. *Computational Statistics & Data
