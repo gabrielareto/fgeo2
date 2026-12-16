@@ -1,0 +1,434 @@
+---
+title: "Evaluation of biomass and allometry functions"
+author: "Gabriel Arellano"
+date: today
+format:
+  pdf:
+    code-overflow: wrap
+    toc: true
+    toc-depth: 2
+    toc-title: "Contents"
+    number-sections: true
+    number-depth: 2
+    colorlinks: true
+    toccolor: blue
+editor: visual
+---
+
+# Biomass in CTFS and fgeo
+
+Aboveground biomass (AGB) is used to compare forests, estimate carbon stocks and follow changes in forest structure. In a census we usually measure diameters. Between a diameter in the field and a plot total in Mg/ha there are several decisions, even if we all use the same allometry.
+
+## What was the code for?
+
+Many CTFS users already had `agb` in their analytical tables. They could repeat the calculation, change the assumptions or retrieve estimates calculated elsewhere. [Condit's tutorial, sections 0.1--0.3](https://ctfs.si.edu/ctfsdev/CTFSRPackageNew/index.php/web/tutorials/biomass/index.html) illustrates this with Barro Colorado Island (BCI, diameters in mm) and Lambir (cm).
+
+One detail is particularly important. In a **full tree table**, `dbh` is the diameter of one stem and `agb` sums estimated aboveground dry mass over **all** stems of that tree, in Mg. In a **stem table** each row carries its own mass. Recalculating biomass from the diameter in the full table can lose every secondary stem. See [Condit (2010), *CTFS R formatted data tables*, pp. 1--2](https://repository.si.edu/bitstreams/5c31a4aa-6103-4c6b-8ce6-0d6c716d2a62/download).
+
+The [original CTFS script](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/evaluation/Condit/biomass/biomass.CTFSdb.r) is still easy to recognize in [fgeo2](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r). The only changes from [`R/old`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/old/biomass-biomass.CTFSdb.r) to `R/new` are two substitutions of `paste0()` for `pst()` in the database queries.
+
+| Task | What the ten functions do |
+|:---------------------|:----------------------------------------------------|
+| [Return a table](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L18-L44) | `biomass.CTFSdb()` adds or replaces `agb` on the stem or tree table. The calculation and the database lookup are alternatives. |
+| [Estimate per stem](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L58-L94) | `density.ind()` looks up wood density by site and species code. `AGB.ind()` converts diameter to cm and the result from kg to Mg. |
+| [Choose the equation](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L127-L187) | `Chave.AGB()` selects dry, moist or wet forest. `agb.dbhmodel()` uses diameter and wood density. `agb.model()` also uses height, predicted by `predht.asym()` or a supplied function. |
+| [Sum per tree](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L104-L111) | `AGB.tree()` sums predictions by `treeID`. The top-level function matches these sums to the requested tree rows. |
+| [Read stored estimates](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L261-L279) | `AGB.dbtable()` identifies a census in MySQL and joins stem estimates by `treeID` and `stemID`. |
+| [Compare two censuses](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L211-L254) | `biomass.change()` takes existing `agb`, totals it by group and calculates annual log change. It never estimates biomass. |
+
+## What did the packages add?
+
+The `ctfs` package kept essentially this design. In its [`density_ind()`](https://github.com/forestgeo/ctfs/blob/cc32c7c2a3959ef60b13144f956e99d3a0515322/R/biomass.CTFSdb.R#L455-L473) the intermediate table retains only the density column, then the code takes the mean of a data frame and tries to match on the discarded `sp`. With an ordinary data frame and one matching species I got a warning and `NA`. Its [test data generator](https://github.com/forestgeo/ctfs/blob/cc32c7c2a3959ef60b13144f956e99d3a0515322/R/fr-biomass.R#L22-L32) supplies `plot` instead of `site`. The corresponding lookup in fgeo2 works with the expected columns.
+
+The [`fgeo` suite](https://github.com/forestgeo/fgeo/blob/d58a6e1159fb7a982d3586ae11596262d93c09b5/DESCRIPTION) includes [`fgeo.analyze`](https://github.com/forestgeo/fgeo.analyze/blob/d69bfe711263305fcbaf322d402eba2f1edfb084/NAMESPACE) for summaries and demography. The more relevant experiment here is a separate package, [`fgeo.biomass`, 0.0.0.9002](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/DESCRIPTION). Its [tropical calculation](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_tropical_biomass.R#L59-L105) converts diameter, assigns wood density, calls `BIOMASS` and converts Mg back to **kg**. Its [temperate calculation](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_equations.R#L1-L14) calls `allodb::master_tidy()`, absent from the [current exports](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/NAMESPACE). This is a concrete maintenance cost of putting another interface between users and the equations. The last [`fgeo.biomass` commit](https://github.com/forestgeo/fgeo.biomass/commit/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf) was in June 2019.
+
+# Current dependencies
+
+I used [`58d9f6d`](https://github.com/gabrielareto/fgeo2/commit/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b), 8 December 2026, the latest commit on `main` when I started this evaluation. Run the chunks in order in a clean R session. The first one needs internet access, `jsonlite`, `codetools` and `igraph`. I used R 4.5.0 and igraph 2.1.4. Only the scripts in `R/new` at this commit enter the graph.
+
+```{r}
+#| label: biomass-snapshot
+#| message: false
+library(igraph)
+
+commit <- "58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b"
+source(paste0("https://raw.githubusercontent.com/gabrielareto/fgeo2/",
+              commit, "/evaluation/0-code-to-source.r"))
+
+snapshot <- load_github_snapshot(commit = commit, destination = tempdir())
+files <- file.path(snapshot$directory, snapshot$scripts)
+for (file in files) source(file)
+
+# Include functions with no links in the inventory.
+functions <- unlist(lapply(files, functions_in_script), use.names = FALSE)
+stopifnot(!anyDuplicated(functions))
+biomass <- functions_in_script(files[grepl("02_biomass/R/new/", files)])
+
+edges <- get_all_dependencies()
+edges <- unique(edges[, c("from_function", "to_function")])
+names(edges) <- c("from", "to")
+edges <- subset(edges, from %in% functions & to %in% functions)
+```
+
+One call is missing. In the [calculation branch](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L20-L29) `biomass.CTFSdb()` calls `AGB.tree()`. In the [database branch](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L34-L42) it gives a **local vector** the same name. The automatic search finds `r nrow(edges)` links and misses this call. I add it for this snapshot only.
+
+```{r}
+#| label: biomass-checked-edges
+tree.call <- data.frame(from = "AGB.tree", to = "biomass.CTFSdb")
+edges <- unique(rbind(edges, tree.call))
+isolated <- setdiff(functions, c(edges$from, edges$to))
+```
+
+There are **`r length(files)` scripts, `r length(functions)` functions and `r nrow(edges)` links** after this correction. The graph omits `r length(isolated)` isolated functions. None belongs to the biomass script. An arrow points from a function to one that uses it. Each connected group has its own color.
+
+```{r}
+#| label: biomass-network-plot
+plot_network <- function(edges)
+{
+	g <- graph_from_data_frame(edges, directed = TRUE)
+	subnet <- components(g, mode = "weak")
+	V(g)$color <- hcl.colors(subnet$no, "Dark 3")[subnet$membership]
+
+	set.seed(138)
+	par(mar = c(0, 0, 0, 0))
+	plot(g, layout = layout_with_fr, vertex.label = V(g)$name,
+	     vertex.size = 5, vertex.color = V(g)$color,
+	     vertex.frame.color = "white", vertex.label.color = "black",
+	     vertex.label.cex = 1.9, edge.color = "gray45",
+	     edge.width = 1, edge.arrow.size = 0.6)
+
+	invisible(g)
+}
+```
+
+```{r}
+#| label: fig-biomass-before
+#| fig-width: 33
+#| fig-height: 33
+#| out-width: "100%"
+#| fig-cap: "Dependencies in fgeo2 before the biomass review (58d9f6d)."
+g <- plot_network(edges)
+```
+
+## Where does biomass enter?
+
+Nine functions form a separate group. The tenth, `biomass.change()`, is connected to abundance and demography through a shared utility. The diagram below shows only links touching the ten functions. The dashed arrows indicate a default height function. It is passed down through several functions and is only called when height parameters are supplied.
+
+```{r}
+#| label: fig-biomass-detail
+#| echo: false
+#| fig-width: 9
+#| fig-height: 4.65
+#| out-width: "100%"
+#| fig-cap: "The 12 links within the stock calculation and lookup, and the one dependency of biomass.change()."
+# Only positions are supplied by hand. Keep links and colors from the full graph.
+focus <- unique(c(biomass, upstream_dependencies(biomass, edges),
+                  downstream_dependents(biomass, edges)))
+detail <- induced_subgraph(g, focus)
+links <- as_data_frame(detail, what = "edges")
+
+xy <- rbind(
+	agb.dbhmodel = c(0, 2.3), agb.model = c(0, 1.1),
+	Chave.AGB = c(2, 1.7), density.ind = c(2.9, 0.7),
+	AGB.ind = c(4, 1.7), predht.asym = c(5, 2.92),
+	AGB.tree = c(6, 1.83), AGB.dbtable = c(8, 0.55),
+	biomass.CTFSdb = c(8, 1.7),
+	fill.dimension = c(1, 0), biomass.change = c(4, 0)
+)
+stopifnot(setequal(rownames(xy), V(detail)$name))
+direct <- links$from == "AGB.ind" & links$to == "biomass.CTFSdb"
+par(mar = c(0, 0, 0, 0))
+plot(detail, layout = xy[V(detail)$name, ], rescale = FALSE,
+     xlim = c(-0.9, 8.9), ylim = c(-0.45, 3.35), asp = NA,
+     vertex.shape = "rectangle", vertex.size = 157, vertex.size2 = 34,
+     vertex.color = adjustcolor(V(detail)$color, alpha.f = 0.13),
+     vertex.frame.color = V(detail)$color,
+     vertex.label.color = "black", vertex.label.cex = 1.05,
+     edge.lty = ifelse(links$from == "predht.asym", 2, 1),
+     edge.curved = ifelse(direct, -0.8, 0),
+     edge.color = "gray45", edge.width = 1.1, edge.arrow.size = 0.46)
+```
+
+The two paths from `AGB.ind()` to `biomass.CTFSdb()` correspond to the choice of returning one row per stem or one per tree. The database branch does its own summation.
+
+# What works and what can go wrong?
+
+## Stem and tree biomass
+
+The basic organization is useful. A user can supply a local wood-density table, change the height model, work with a vector of diameters or recover a full tree table in its original order. Here is a small example using the moist-forest model without height. Diameters are in mm and wood density in g/cm³.
+
+```{r}
+#| label: biomass-trees
+wood <- data.frame(site = "bci", sp = "a", wsg = 0.61, idlevel = "species")
+stems <- data.frame(treeID = c(1, 1, 2, 2, 3), sp = "a",
+                    dbh = c(100, 50, 100, NA, NA))
+trees <- data.frame(treeID = 1:4)
+
+# Tree 1 is complete. Tree 2 lacks one diameter.
+# Tree 3 lacks all diameters. Tree 4 has no stem record.
+biomass.CTFSdb(stems, trees, wsgdata = wood)
+```
+
+Tree 1 has 40.74 + 6.57 kg, or 0.04731 Mg. If the criterion is *trees with a main stem of at least 10 cm*, both stems contribute. If it is *stems of at least 10 cm*, only the first contributes. Moving the diameter threshold from trees to stems changes the question.
+
+Tree 2 has an unmarked partial sum, tree 3 has zero biomass and tree 4 has `NA`. The first two results follow from `sum(..., na.rm = TRUE)`. A live tree with no usable diameters can get the same value as a dead tree in a CTFS download. The estimator itself never checks status. I would report the number of eligible and estimated stems per tree and keep a partial sum distinguishable from a total.
+
+[`AGB.tree()`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L104-L110) also converts identifiers to numbers. `"001"` becomes `1` and `"T1"` becomes `NA`. Keep the original identifiers and group within plot and census. Otherwise the subsequent match to the tree table can fail.
+
+## Wood density and units
+
+The [documentation](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L48-L72) asks for `plot`. The code uses `site` and needs `idlevel` for the mean. It takes the first matching `sp`, regardless of `idlevel`, and silently substitutes the mean of the site's species-level reference rows for unmatched or missing densities. This gives extra weight to species with several distinct records. The default table `wsg.ctfs2` is not supplied with fgeo2.
+
+```{r}
+#| label: biomass-density
+# Two possible values for a. Species b is absent.
+lookup <- rbind(wood, transform(wood, wsg = 0.41))
+species <- data.frame(sp = c("a", "b"))
+values <- rbind(original = density.ind(species, "bci", lookup),
+                reversed = density.ind(species, "bci", lookup[2:1, ]))
+colnames(values) <- species$sp
+values
+
+# A site mismatch propagates to zero for every represented tree.
+AGB.tree(stems, plot = "other", wsgdata = wood)
+```
+
+The comment above [`AGB.ind()`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L77-L94) says kg. The division by 1,000 returns Mg, consistent with the analytical tables. Millimetres and centimetres agree. Inches are divided by 2.54 when they should be multiplied.
+
+```{r}
+#| label: biomass-units
+# The same stem in three units should give three identical results in Mg.
+c(mm = AGB.ind(data.frame(sp = "a", dbh = 101.6), "mm", wsgdata = wood),
+  cm = AGB.ind(data.frame(sp = "a", dbh = 10.16), "cm", wsgdata = wood),
+  inch = AGB.ind(data.frame(sp = "a", dbh = 4), "inch", wsgdata = wood))
+```
+
+## Which Chave equation?
+
+The top-level functions pass `ht.param = NULL`. Calling `Chave.AGB()` directly defaults to a height curve with parameters `c(41.7, 0.057, 0.748)`. Thus two users can supply the same diameter and density and get different answers before changing any parameter.
+
+There is a second difference. The [coefficients in the height branch](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L127-L145) differ from the equations printed in [Chave et al. (2005), pp. 92--93](https://cdn.serc.carleton.edu/files/teachearth/activities/paper_about_tree_allometry.pdf#page=6). For $x = \rho D^2 H$, with $D$ in cm and $H$ in m, these are the predictions in kg.
+
+| Forest | CTFS with height | Published with height |
+|:-----------|:-------------------------|:--------------------------|
+| Dry | $0.112 x^{0.91}$ | $0.112 x^{0.916}$ |
+| Moist | $0.0501 x$ | $0.0509 x$ |
+| Wet | $0.077 x^{0.94}$ | $0.0776 x^{0.940}$ |
+
+These discrepancies do not affect the default calculation without height. To separate a change of coefficients from a change of model, I use the [ForestGEO workshop example](https://github.com/forestgeo/tutorials/blob/23f4cb2749c049b01d05a4e2ce485bf033d45959/Biomass-Calculations/Biomass%20Calculations%20Workbook.Rmd#L175-L190) and hold height fixed.
+
+```{r}
+#| label: biomass-equations
+D <- 35
+rho <- 0.6275
+H <- 22.08
+x <- rho * D^2 * H
+
+# Supply H directly, bypassing the height prediction.
+legacy <- Chave.AGB(D, density = rho, forest = "moist", htparam = H,
+                    heightmodel = function(dbh, param) param)
+c(CTFS = legacy, Chave2005 = 0.0509 * x, Chave2014 = 0.0673 * x^0.976)
+```
+
+For this stem the three answers are about 850, 864 and 904 kg. Reproducing a past result, implementing the published 2005 equation and adopting [Chave et al. (2014), equation 4](https://stri-sites.si.edu/docs/publications/pdfs/Chave-et-al_2014_GlobChangeBio-new_biomass_equations.pdf#page=6) are three different objectives. Changing the method between censuses could produce an apparent change in stock with no change in diameter.
+
+## How much of a real census is covered?
+
+The [habitat tutorial](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/06_topography_habitat/tutorials/habitat-classification.qmd#L134-L162) selects one stem per tree to count individuals. For biomass I would go back to all the stems in [BCI census 1](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/data_examples/README.md#L10-L34). A second question is how many stems fall outside the 5--212 cm diameter range of the harvested trees in [Chave et al. (2014), p. 3178](https://stri-sites.si.edu/docs/publications/pdfs/Chave-et-al_2014_GlobChangeBio-new_biomass_equations.pdf#page=2).
+
+```{r}
+#| label: biomass-bci
+# Use the local census distributed with fgeo2.
+root <- if (dir.exists("data_examples")) "." else ".."
+bci <- read.delim(file.path(root, "data_examples", "census1.txt"),
+                  quote = "", colClasses = "character")
+live <- subset(bci, Status == "alive")
+d <- as.numeric(live$DBH) / 10
+stopifnot(all(is.finite(d)), all(d > 0), !anyDuplicated(live$StemID))
+
+c(stems = length(d), trees = length(unique(live$TreeID)),
+  additional.stems = sum(duplicated(live$TreeID)))
+
+# Basal area is proportional to squared diameter.
+size <- rep("within", length(d))
+size[d < 5] <- "below"
+size[d > 212] <- "above"
+cbind(stems = table(size),
+      percent.BA = round(100 * tapply(d^2, size, sum) / sum(d^2), 2))
+```
+
+Keeping one row per tree would discard 28,557 living stems. Below 5 cm there are 209,485 stems, accounting for 4.07% of basal area. Just 21 stems above 212 cm account for 6.36%. These are shares of basal area. The corresponding shares of biomass are unknown. I would inspect those 21 records first, including the point of measurement and buttresses, and report the treatment of small stems separately. The calibration limits alone are no reason to discard either group.
+
+## What else could we estimate?
+
+-   **Growth forms and damage.** The two low-level functions accept different coefficients within fixed equations. There is no provision to select a different form for palms, tree ferns or lianas, or to account for a broken top. These require defensible equations and measurements for the individuals concerned. Height of measurement (`HOM`) is not tree height.
+-   **Components.** One prediction of total AGB cannot identify trunk, branch and foliage mass separately. If components matter, use compatible component equations, state what each includes (especially bark) and check their sum against the stated total. Converting dry mass to carbon is a separate calculation with a documented carbon fraction.
+-   **Uncertainty.** The code returns point estimates. At plot level a shared error in the height curve or a species' wood density can affect many stems in the same direction. Independent errors per stem miss that effect.
+-   **Database access.** [`AGB.dbtable()`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L261-L279) requires a connection called `mysql` and unqualified `odbcConnect()`, `sqlQuery()` and `odbcClose()`. The merge can reorder rows or multiply them for repeated keys. If both inputs contain `agb`, the merge creates suffixed columns and the subsequent selection asks for the missing original name. I reproduced these join problems with a simulated query result. I did not test a live database.
+
+# Can we delegate the calculations?
+
+## BIOMASS
+
+For tropical trees I would start with [`BIOMASS` 2.2.7-1, CRAN, 29 June 2026](https://cran.r-project.org/package=BIOMASS) (Réjou-Méchain et al. 2017). Its [`computeAGB()`](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/computeAGB.R#L59-L115) takes diameter in cm, density in g/cm³ and either height in m or geographic coordinates (longitude, latitude). With height it uses Chave et al. (2014), equation 4. With coordinates it uses a modified equation 7. Both give **Mg per input record**. Local plot coordinates in metres will not do. `Dlim` sets smaller inputs to zero, which matters in the two-stem example above.
+
+The advantage over writing equation 4 ourselves is support for height models, [wood density](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/getWoodDensity.R#L1-L58) and [propagating uncertainty](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/AGBmonteCarlo.R#L1-L35). I would use only the parts needed for a particular analysis. The package brings in [spatial and plotting packages](https://github.com/cran/BIOMASS/blob/2.2.7-1/DESCRIPTION) even for a simple calculation.
+
+There is active development. The CRAN lookup uses the 2009 compilation. The [development version 3.0.2](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/DESCRIPTION) uses [modelled estimates from the Global Wood Density Database v2](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/R/getWoodDensity.R#L18-L36). Even within the CRAN version, the [stand mean](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/getWoodDensity.R#L291-L328) depends on which rows we send. A species list and a stem table can give different means. Save the actual assignments, taxonomic level and source along with the package version.
+
+## allodb
+
+For temperate and boreal plots I would first check [`allodb`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/DESCRIPTION) (Gonzalez-Akre et al. 2022). The paper describes 570 equations assembled for 701 woody species at 24 extratropical ForestGEO plots. [`get_biomass()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L1-L55) uses diameter in cm, genus, species and site coordinates. It weights and resamples equations to fit a relationship for each species and location. The output is **kg per stem**. The [resampling code](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/resample_agb.R#L82-L91) sets its own seed. Save the fitted coefficients for repeated use.
+
+The [last commit I found](https://github.com/ropensci/allodb/commit/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33) was 6 March 2025 (0.0.1.9000). I would pin it and check coverage for the target species. Resampling equations to fit a curve does not quantify all the uncertainty in a plot total.
+
+I checked the height calculation above with the CRAN source of `computeAGB()` and ran [the SCBI example](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L60-L66) with `allodb`. These are small checks of inputs and units. Neither validates predictions against harvested trees. They are disabled here to avoid requiring both packages for the evaluation.
+
+```{r}
+#| label: biomass-package-checks
+#| eval: false
+# The workshop stem above gives 0.90417 Mg.
+BIOMASS::computeAGB(D = D, WD = rho, H = H)
+
+# All 1,209 stems in the Lauraceae example returned finite values in kg.
+lau <- subset(allodb::scbi_stem1, Family == "Lauraceae")
+kg <- allodb::get_biomass(dbh = lau$dbh, genus = lau$genus,
+                          species = lau$species, coords = c(-78.2, 38.9))
+c(stems = nrow(lau), estimated = sum(is.finite(kg)))
+```
+
+## What are the networks using?
+
+| Evidence of use | Implication for fgeo2 |
+|:---------------------|:----------------------------------------------------|
+| **ForestGEO and Smithsonian** | [Morreale, Muller-Landau and Anderson-Teixeira's 2023 workbook](https://github.com/forestgeo/tutorials/blob/23f4cb2749c049b01d05a4e2ce485bf033d45959/Biomass-Calculations/Biomass%20Calculations%20Workbook.Rmd#L175-L218) already demonstrates both packages. The [SCBI plot summaries](https://github.com/SCBI-ForestGEO/SCBI-ForestGEO-Data/blob/9c6437afed3da292741840ab5ce327a4b54eff98/summary_data/README.md#L3-L13) use `allodb`. The [script](https://github.com/SCBI-ForestGEO/SCBI-ForestGEO-Data/blob/9c6437afed3da292741840ab5ce327a4b54eff98/R_scripts/Calculate_Biomass.R#L39-L58) then rounds Mg and converts to carbon. Keep those decisions explicit and retain unrounded dry mass. |
+| **GEO-TREES** | The [inventory workflow, 7 December 2026](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/README.md) includes a [ForestGEO import template](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/network_conv/forestgeo.R#L5-L27) and [options for local allometries and multistem trees](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/04_agb_stem.R#L5-L34). It calls [`computeAGB()`](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/04_agb_stem.R#L76-L95) and [`AGBmonteCarlo()`](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/07_agb_mc.R#L297-L323) using [a specific BIOMASS 3.1 branch](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/renv.lock#L29-L99). Installing the CRAN release alone will not reproduce that workflow. |
+| **ATFS and ForestPlots** | [ATFS DataHarmonization](https://github.com/Alliance-for-Tropical-Forest-Science/DataHarmonization/blob/f9fb395e7aae12343fcd8f7cc5d4f29fd42281b7/NAMESPACE) covers inventory corrections. [AfriTRON](https://www.alliancetropicalforestscience.net/about1.html) investigators used [`BiomasaFP`](https://github.com/ForestPlots/BiomasaFP/blob/929adadecccfae16fc8a4a62e798448d655fd04d/R/CalcAGB.r#L1-L30) for stocks and fluxes and `BIOMASS` for sensitivity analysis ([Bennett et al. 2021, Methods](https://pmc.ncbi.nlm.nih.gov/articles/PMC8166131/)). The [current version, 0.3.0](https://github.com/ForestPlots/BiomasaFP/blob/929adadecccfae16fc8a4a62e798448d655fd04d/DESCRIPTION), accepts other equations and expects ForestPlots fields. I could not verify an ATFS-wide choice of estimator. |
+
+Two other resources illustrate the limits of delegation. [CREAF's `IFNallometry` 0.0.3](https://github.com/emf-creaf/IFNallometry/blob/b124494f0f55ee822e174450840958f4c5cb5f96/R/IFNbiomass.R#L1-L30) has separate equations for components of Spanish inventory trees and applies expansion factors to give kg/ha. This is a useful example when branch mass is needed. Its equations cannot be assumed to apply elsewhere. ForestGEO's [`AGBfluxes`](https://github.com/forestgeo/AGBfluxes/blob/8fbcf94084795a256372c8923acbeaea63ae39b3/README.md#L10-L38) distinguishes productivity, ingrowth and loss (Rutishauser et al. 2020). The repository is archived. I would consult it when reviewing demography.
+
+## Whose biomass is in a quadrat?
+
+For an inventory, assign the mass of each included tree to its mapped position. This answers how much biomass belongs to trees rooted in the quadrat. [Issue 9](https://github.com/gabrielareto/fgeo2/issues/9) raises another question for comparison with LiDAR. How much material is above the quadrat, including branches from trees rooted outside it?
+
+The GEO-TREES template [uses individual stems, a 10 cm threshold for biomass density and no crown allocation](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/templates/param.yaml#L18-L33). The [alternative equivalent diameter](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/04_agb_stem.R#L5-L13) is $\sqrt{\sum D_i^2}$. The tree prediction is then shared in proportion to stem basal area. These two methods need not agree because allometry is nonlinear.
+
+The optional [crown calculation](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/07_agb_mc.R#L625-L643) spreads total AGB across modelled circular crowns. It folds the fraction outside the grid back inside, conserving the plot total. It cannot supply the incoming mass from uncensused trees or tell how much of a tree is branch wood. For physical allocation I would need crown geometry, a distribution of mass within crowns, a separate treatment of trunks and information on surrounding trees. I would leave this with mapping and validation.
+
+# Recommendation
+
+**I would replace the nine stock and lookup functions with a tutorial, subject to the checks below.** I would keep `biomass.change()` for review with abundance and demography. Deleting the whole script in one step would also delete that function.
+
+**The case for keeping the calculation in-house.** ForestGEO can guarantee what an exported `agb` means, reproduce an older estimate and adapt the calculation to site codes, damage surveys and local equations. The investment could be justified if several sites need the same calculation at every census. A stable implementation would also give the people developing and validating the methods a citable product. A package that returns a vector of masses solves only part of that problem.
+
+**The case for delegation.** Very little of the CTFS code is the allometry itself. Keeping it current would mean maintaining the equations, taxonomic matches, trait data and uncertainty calculations in parallel with teams already doing that work. The old `fgeo.biomass` call to `allodb` illustrates how even a wrapper can become obsolete. A worked analysis can use the maintained methods directly, cite their authors and leave local choices open to inspection.
+
+**What fgeo2 should cover.** ForestGEO should own the census decisions and the checks. For now, one worked example should be enough. Start with the BCI stem records and [species table](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/data_examples/README.md#L36-L50). Preserve supplied estimates, stem and tree IDs, and row order. Record exclusions, the density actually used, its source, height assumptions and equation version. Confirm that eligible stem, tree and quadrat totals reconcile over the same population before dividing by horizontal hectares. Report both stem coverage and the basal area of excluded stems.
+
+The census alone supplies neither wood density nor total height. Before deprecation, demonstrate a documented density assignment and a defensible height or climate option. To claim historical agreement we also need the actual legacy inputs and matched reference outputs. I would reconsider a small shared function if several sites repeatedly need the same nontrivial operation, or retain a legacy route if a current production user needs exact recalculation.
+
+# Due diligence for dependents and dependencies
+
+## What could break?
+
+The first check treats the nine functions as a group. Removing just one of the lower-level functions would break the callers shown in the detail graph. The second check asks what would happen if we later removed the tenth as well.
+
+```{r}
+#| label: biomass-dependents
+stocks <- setdiff(biomass, "biomass.change")
+stopifnot(length(stocks) == 9, !any(biomass %in% isolated))
+
+# Follow both directions beyond the proposed group.
+direct <- setdiff(edges$to[edges$from %in% stocks], stocks)
+callers <- setdiff(downstream_dependents(stocks, edges), stocks)
+needed <- setdiff(upstream_dependencies(stocks, edges), stocks)
+
+# Repeat for the entire script. Which helpers would lose their last caller?
+all.callers <- setdiff(downstream_dependents(biomass, edges), biomass)
+outside <- setdiff(upstream_dependencies(biomass, edges), biomass)
+remaining <- subset(edges, !to %in% biomass)
+unused <- setdiff(outside, remaining$from)
+
+stopifnot(!length(direct), !length(callers), !length(needed),
+          !length(all.callers), !length(unused))
+outside
+remaining$to[remaining$from %in% outside]
+```
+
+I found **no outside caller** of the nine or of `biomass.change()` in `R/new`. The nine use no other fgeo2 function. The only outside dependency of the ten is `fill.dimension()`, used by seven other functions. Keep it. The old link to `pst()` has already disappeared.
+
+The helper checks default functions, callbacks and some calls by character name. I also looked for the names in the other scripts and tutorials. I found no direct use in the tutorials. The graph will miss user scripts, some dynamically constructed names, unresolved external calls and, most importantly here, dependencies on a column.
+
+| Functions under review | Change needed if we proceed |
+|:----------------------------|:----------------------------------------------------|
+| `biomass.CTFSdb()`, `AGB.tree()`, `AGB.ind()` | Replace calls in user workflows with explicit per-stem estimates and keyed sums. Test missing and repeated IDs, incomplete trees and preservation of existing `agb`. |
+| `density.ind()` | Document the site and taxon match, conflicts and fallback level. Revisit a general trait lookup only if other traits need the same rules. |
+| `Chave.AGB()`, `agb.dbhmodel()`, `agb.model()`, `predht.asym()` | Refer users to the chosen equation and height model. Retain the historical source and the numerical checks above for comparisons. |
+| `AGB.dbtable()` | Check with data managers for active uses of this database. For stored estimates, validate one row per plot, census, tree and stem before joining. Resolve any live connection separately. |
+| `biomass.change()` | Leave available. Compare with `pop.change()` before consolidating the two. |
+
+The [old evaluation, rows 10--19](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/evaluation/old-evaluation-table.xlsx) already raised the multistem and trait questions and favored keeping `biomass.change()`. The [inventory, rows 235--244](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/evaluation/function_inventory.xlsx) still lists all ten as unevaluated. Update the inventory and the example calls only after a decision.
+
+## Users of the result
+
+-   **[Abundance](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/04_abundance_diversity/R/new/abundance-abundance.r#L22-L152).** `abundance()`, `abundance.spp()`, `pop.change.dbh()`, `pop.change()` and `abund.manycensus()` can use `type = "agb"`. Keep a documented `agb` column in Mg at the intended row level. Check the diameter criterion and missing values before summing.
+-   **[Growth](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/05_demography_growth/R/new/growth-growth.r#L27-L165).** `growth()`, `growth.eachspp()` and `growth.dbh()` accept `growthcol = "agb"`. `biomass.growth()` sums annual increments of surviving trees. [`growth.biomass.indiv()`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/05_demography_growth/R/new/growth-growth.r#L250-L303) is the default for `extract.growthdata()`. Preserve alignment and use the same estimation method in both censuses. None needs a new estimator call.
+-   **[Spatial summaries](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/03_spatial/R/new/spatial-block.analysis.r#L78-L128).** `rasterize()` accepts marks, including precomputed mass. The [quadrat tutorial](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/03_spatial/tutorials/quadrats.qmd#L930-L940) and [neighborhood tutorial](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/03_spatial/tutorials/neighborhoods.qmd#L267-L281) likewise start from values supplied by the user. No function substitution is needed.
+
+## Can we replace biomass.change()?
+
+[`pop.change(type = "agb")`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/04_abundance_diversity/R/new/abundance-abundance.r#L97-L154) already contains the same stock arithmetic. Both functions assume aligned censuses. They apply the diameter and status criteria at each census and use group mean dates to derive the interval in years. Here one group gains biomass and the other loses its only tree.
+
+```{r}
+#| label: biomass-change
+first <- data.frame(treeID = 1:3, dbh = c(100, 120, 80),
+                    status = "A", agb = c(1, 2, 1), date = 0)
+last <- transform(first, agb = c(2, 2, 0), status = c("A", "A", "D"),
+                  date = 365.25)
+group <- c("a", "a", "b")
+
+a <- biomass.change(first, last, split1 = group)
+b <- pop.change(first, last, type = "agb", split1 = group)
+stopifnot(identical(unname(a), unname(b)))
+cbind(first = a$N.1[, 1], last = a$N.2[, 1], rate = a$little.r[, 1])
+```
+
+Agreement includes the `-Inf` when a positive stock drops to zero. This is a log rate, not a decomposition into survivor growth, recruitment and mortality. We still need to decide what to report for empty groups, missing masses and unequal census coverage.
+
+A substitution would require named arguments because their positions differ. The first two outputs change from `N.1` and `N.2` to `AGB.1` and `AGB.2`. The [example in the biomass script](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L206-L210) uses `assemble.demography(type = "a")`. The [corresponding option](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/01_utilities/R/new/utilities-utilitiesCTFS.r#L61-L110) for the new names is `type = "agb"`. In a clean session, [date conversion](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/01_utilities/R/new/utilities-utilities.r#L10-L38) failed at `mdy.date()`. With `date` 1.2-42 attached, both assembly options worked on this example. I would resolve this together with the other uses of `pop.change()`.
+
+# References
+
+-   Bennett, A. C. et al. (2021). [Resistance of African tropical forests to an extreme climate anomaly](https://doi.org/10.1073/pnas.2003169118). *Proceedings of the National Academy of Sciences* 118, e2003169118.
+-   Chave, J. et al. (2005). [Tree allometry and improved estimation of carbon stocks and balance in tropical forests](https://doi.org/10.1007/s00442-005-0100-x). *Oecologia* 145, 87--99.
+-   Chave, J. et al. (2014). [Improved allometric models to estimate the aboveground biomass of tropical trees](https://doi.org/10.1111/gcb.12629). *Global Change Biology* 20, 3177--3190.
+-   Gonzalez-Akre, E. et al. (2022). [allodb: An R package for biomass estimation at globally distributed extratropical forest plots](https://doi.org/10.1111/2041-210X.13756). *Methods in Ecology and Evolution* 13, 330--338.
+-   Réjou-Méchain, M. et al. (2017). [BIOMASS: an R package for estimating above-ground biomass and its uncertainty in tropical forests](https://doi.org/10.1111/2041-210X.12753). *Methods in Ecology and Evolution* 8, 1163--1167.
+-   Rutishauser, E. et al. (2020). [Testing for changes in biomass dynamics in large-scale forest datasets](https://doi.org/10.1111/gcb.14833). *Global Change Biology* 26, 1485--1498.
+
+# Updated dependency network
+
+Placeholder. After the review, insert the full commit hash below and enable this chunk. Use the same setup and plotting function as above. Check any calls missed in the new snapshot before plotting. The correction for `AGB.tree()` belongs to the initial snapshot only.
+
+```{r}
+#| label: fig-biomass-after
+#| eval: false
+#| fig-width: 33
+#| fig-height: 33
+#| out-width: "100%"
+post.commit <- "Insert the 40-character commit hash here"
+post <- load_github_snapshot(commit = post.commit, destination = tempdir())
+files <- file.path(post$directory, post$scripts)
+for (file in files) source(file)
+
+# Restrict both ends of each link to definitions at the new commit.
+functions <- unlist(lapply(files, functions_in_script), use.names = FALSE)
+stopifnot(!anyDuplicated(functions))
+edges <- get_all_dependencies()
+edges <- unique(edges[, c("from_function", "to_function")])
+names(edges) <- c("from", "to")
+edges <- subset(edges, from %in% functions & to %in% functions)
+isolated <- setdiff(functions, c(edges$from, edges$to))
+
+plot_network(edges)
+```
