@@ -32,7 +32,9 @@ This evaluation ends with the **aboveground dry mass of living trees in one cens
 
 In July 2017, [Kristina Anderson-Teixeira](https://github.com/forestgeo/forum/issues/8#issuecomment-318422775) pointed out the problems of using tropical equations in temperate forests. [I suggested](https://github.com/forestgeo/forum/issues/8#issuecomment-318726415) starting with a site default and allowing more specific equations for particular taxa. By October, [Mauro Lepore had a prototype](https://github.com/ropensci/allodb/issues/1) that chose the most specific equation available, including equations supplied by the user.
 
-In November 2018, Mauro [described the work with Sean McMahon and me](https://github.com/forestgeo/fgeo.biomass/issues/1#issuecomment-437204824) and [separated the equation tables from the calculations](https://github.com/forestgeo/fgeo.biomass/issues/1#issuecomment-437627652). At that time, `allodb` would hold the tables and `fgeo.biomass` would apply the equations. In 2019 he [proposed returning one estimate per input row and trying BIOMASS when a match was missing](https://github.com/ropensci/allodb/issues/68#issuecomment-472134900) and [developed the tropical calculation separately](https://github.com/ropensci/allodb/issues/67#issuecomment-482270842).
+In January 2018 [Kristina Anderson-Teixeira described an effort covering all ForestGEO sites](https://github.com/ropensci/allodb/issues/12), including species-specific equations for temperate sites and wood densities for tropical species. In November, Mauro [described the work with Sean McMahon and me](https://github.com/forestgeo/fgeo.biomass/issues/1#issuecomment-437204824) and [separated the equation tables from the calculations](https://github.com/forestgeo/fgeo.biomass/issues/1#issuecomment-437627652).
+
+In March 2019 [Mauro proposed](https://github.com/ropensci/allodb/issues/68#issuecomment-472134900) keeping the tables in `allodb` and the calculations in `fgeo.biomass`, with `BIOMASS` as a fallback. He [developed the tropical calculation separately](https://github.com/ropensci/allodb/issues/67#issuecomment-482270842). [Anderson-Teixeira proposed](https://github.com/ropensci/allodb/issues/68#issuecomment-474856544) that `fgeo.biomass` prepare the data and `allodb` calculate biomass. In 2020 `allodb` [exported `get_biomass()`](https://github.com/ropensci/allodb/commit/23ab7d3698a27b14f5725384cb8e4b285840555c) and [narrowed its stated scope to extratropical plots](https://github.com/ropensci/allodb/commit/6e290ffe7a779b55ef1962a1aa3e252f62de7d01).
 
 I use the [experimental `fgeo.biomass` package](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/README.md) as the reference for that design. It was a separate project. The [`fgeo` suite](https://github.com/forestgeo/fgeo/blob/d58a6e1159fb7a982d3586ae11596262d93c09b5/DESCRIPTION) includes [`fgeo.analyze`](https://github.com/forestgeo/fgeo.analyze/blob/d69bfe711263305fcbaf322d402eba2f1edfb084/NAMESPACE), which exports no AGB estimator. The [`ctfs` package](https://github.com/forestgeo/ctfs/blob/cc32c7c2a3959ef60b13144f956e99d3a0515322/R/biomass.CTFSdb.R#L399-L422) kept essentially the same code as the original CTFS scripts. This is the code we inherited in fgeo2.
 
@@ -223,7 +225,7 @@ There is no arrow from `ctfs` to `fgeo.biomass`. In the June 2019 code, users ch
 
 ## What does one row represent?
 
-The [tropical calculation](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_tropical_biomass.R#L42-L107) converts DBH to cm, assigns wood density and calls `BIOMASS::computeAGB()`. It returns `biomass` in **kg**. One detail worth remembering when reusing the table is that the code also changes the values of `dbh` if the original measurements were in mm. I would keep the original column and do the conversion explicitly.
+The [tropical calculation](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_tropical_biomass.R#L42-L107) converts DBH to cm and assigns wood density. It calls `BIOMASS::computeAGB()` and returns `biomass` in **kg**. One detail worth remembering when reusing the table is that the code also changes the values of `dbh` if the original measurements were in mm. I would keep the original column and do the conversion explicitly.
 
 The [other calculation](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_biomass.R#L28-L79) can return estimates for different parts of a tree. `add_biomass()` sums these by `rowid`. If a tree has three stem records, adding trunk and branch mass within each record still leaves three records. We need a second sum by tree.
 
@@ -367,51 +369,145 @@ Keeping one row per tree would discard 28,557 living stems. Below 5 cm there are
 
 ## What else could we estimate?
 
--   **Growth forms and damage.** CTFS uses fixed equation forms. [`fgeo.biomass`](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_biomass.R#L81-L109) distinguishes trees and shrubs. For [one shrub calculation](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_biomass.R#L139-L162) it uses `fgeo.tool::pick_main_stem()` and apportions the estimate by stem basal area. Palms, tree ferns, lianas and trees with broken tops still require a defensible equation and the relevant measurements. Height of measurement (`HOM`) is not tree height.
+-   **Growth forms and damage.** CTFS uses fixed equation forms. [`fgeo.biomass`](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_biomass.R#L81-L109) distinguishes trees and shrubs. In [one case](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_biomass.R#L139-L162) it uses `fgeo.tool::pick_main_stem()` and apportions the estimate by stem basal area. Palms, tree ferns, lianas and trees with broken tops still require a defensible equation and the relevant measurements. Height of measurement (`HOM`) is not tree height.
 -   **Components.** One prediction of total AGB cannot identify trunk, branch and foliage mass separately. If components matter, use compatible component equations, state what each includes (especially bark) and check their sum against the stated total. Converting dry mass to carbon is a separate calculation with a documented carbon fraction.
 -   **Uncertainty.** CTFS returns point estimates. [`propagate_errors()`](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/propagate_errors.R#L96-L138) delegates simulations to `BIOMASS`. At plot level a shared error in the height curve or a species' wood density can affect many stems in the same direction. Independent errors per stem miss that effect.
 -   **Database access.** [`AGB.dbtable()`](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/02_biomass/R/new/biomass-biomass.CTFSdb.r#L261-L279) requires a connection called `mysql` and unqualified `odbcConnect()`, `sqlQuery()` and `odbcClose()`. The merge can reorder rows or multiply them for repeated keys. If both inputs contain `agb`, the merge creates suffixed columns and the subsequent selection asks for the missing original name. I reproduced these join problems with a simulated query result. I did not test a live database.
 
 # Can we delegate the calculations?
 
+If a site has already chosen an equation, can we apply it exactly? If several equations are plausible, how do we use them? What uncertainty can we propagate to a plot total?
+
+I ran the checks below in R 4.5.0, using separate sessions for the two versions of `BIOMASS`. They are disabled here to avoid installing extra packages to render the file. They test the calculations. Validation against harvested trees is a separate question.
+
 ## BIOMASS
 
-For tropical trees I would start with [`BIOMASS` 2.2.7-1, CRAN, 29 June 2026](https://cran.r-project.org/package=BIOMASS) (Réjou-Méchain et al. 2017). Its [`computeAGB()`](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/computeAGB.R#L59-L115) takes diameter in cm, density in g/cm³ and either height in m or geographic coordinates (longitude, latitude). With height it uses Chave et al. (2014), equation 4. With coordinates it uses a modified equation 7. Both give **Mg per input record**. Local plot coordinates in metres will not do. `Dlim` sets smaller inputs to zero, which matters in the two-stem example above.
+For tropical trees [`BIOMASS` 2.2.7-1 on CRAN](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/DESCRIPTION) (Réjou-Méchain et al. 2017) offers two [Chave et al. (2014) calculations](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/R/computeAGB.R#L59-L115). `computeAGB()` takes diameter in cm, wood density in g/cm³ and either height in m (equation 4) or longitude and latitude (modified equation 7). It returns **Mg per input record**. Local plot coordinates in metres will not do. `Dlim` sets smaller stems to zero.
 
-The advantage over writing equation 4 ourselves is support for height models, [wood density](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/getWoodDensity.R#L1-L58) and [propagating uncertainty](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/AGBmonteCarlo.R#L1-L35). I would use only the parts needed for a particular analysis. The package brings in [spatial and plotting packages](https://github.com/cran/BIOMASS/blob/2.2.7-1/DESCRIPTION) even for a simple calculation.
+Neither [this release](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/R/AGBmonteCarlo.R#L92-L94) nor [version 3.0.2 on the main development branch](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/R/AGBmonteCarlo.R#L93-L96) accepts a local AGB equation in [`computeAGB()`](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/R/computeAGB.R#L98-L115) or `AGBmonteCarlo()`. We can still use the height models and [wood density lookup](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/R/getWoodDensity.R#L1-L58) with other equations. The CRAN lookup uses the 2009 compilation. [Version 3.0.2](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/R/getWoodDensity.R#L18-L36) uses modelled estimates from the Global Wood Density Database v2. Even the [stand mean](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/R/getWoodDensity.R#L291-L328) can differ if we supply a species list instead of the stem table. Save the assignments and their source.
 
-There is active development. The CRAN lookup uses the 2009 compilation. The [development version 3.0.2](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/DESCRIPTION) uses [modelled estimates from the Global Wood Density Database v2](https://github.com/umr-amap/BIOMASS/blob/fc8147b3655a9b143a7b58f5a974256795263b21/R/getWoodDensity.R#L18-L36). Even within the CRAN version, the [stand mean](https://github.com/cran/BIOMASS/blob/2.2.7-1/R/getWoodDensity.R#L291-L328) depends on which rows we send. A species list and a stem table can give different means. Save the actual assignments, taxonomic level and source along with the package version.
+What would we gain over writing equation 4 in one line? [`AGBmonteCarlo()`](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/R/AGBmonteCarlo.R#L158-L234) can propagate diameter, wood density and height errors. For equation 4 it draws one set of allometric coefficients per simulation, shared by the stems, and a separate residual for each stem. Giving all conspecifics the same `errWD` still draws their densities independently. Uncertainty in a shared species mean needs separate treatment.
+
+```{r}
+#| label: biomass-chave-simulations
+#| eval: false
+# The workshop stem above
+BIOMASS::computeAGB(D = 35, WD = 0.6275, H = 22.08)
+
+# Hold the measurements fixed. Only the allometry varies.
+set.seed(37)
+for(k in 1:2)
+{
+	x <- BIOMASS::AGBmonteCarlo(
+		D = rep(30, k), WD = rep(0.62, k), H = rep(15, k),
+		errWD = rep(0, k), errH = 0, n = 100
+	)
+	print(dim(x$AGB_simu))
+	print(x$meanAGB / mean(x$AGB_simu))  # Should equal k
+}
+```
+
+The workshop stem gives 0.90417 Mg. With two stems I get 2 rows by 100 simulations. With one stem I get **100 rows by 1 column**. The [package sums columns](https://github.com/cran/BIOMASS/blob/cc39092f78451b8135e09b9c42619f62425516ab/R/AGBmonteCarlo.R#L274-L290), so its reported mean for that single stem is 100 times the mean of the simulated masses. Check the dimensions, especially when only one stem uses an equation.
 
 ## allodb
 
-The [equation lookup in `fgeo.biomass`](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_equations.R#L1-L30) calls `allodb::master_tidy()`, which is absent from the [current exports](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/NAMESPACE). It selected equations by site, species and diameter range, giving priority to expert recommendations. Calling today's `get_biomass()` changes how we choose the equation.
+The [equation lookup in `fgeo.biomass`](https://github.com/forestgeo/fgeo.biomass/blob/7d54b4d0c2030a8eb9486d9b5830329eb1b99caf/R/add_equations.R#L1-L30) selected equations by site, species and diameter range, giving priority to expert recommendations. It calls `allodb::master_tidy()`, absent from the [current exports](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/NAMESPACE). Replacing it with `get_biomass()` changes the analysis.
 
-For temperate and boreal plots I would first check [`allodb`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/DESCRIPTION) (Gonzalez-Akre et al. 2022). The paper describes 570 equations assembled for 701 woody species at 24 extratropical ForestGEO plots. [`get_biomass()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L1-L55) uses diameter in cm, genus, species and site coordinates. It weights and resamples equations to fit a relationship for each species and location. The output is **kg per stem**. The [resampling code](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/resample_agb.R#L82-L91) sets its own seed. Save the fitted coefficients for repeated use.
+The compilation described by [Gonzalez-Akre et al. (2022)](https://doi.org/10.1111/2041-210X.13756) was assembled for 701 woody species at 24 extratropical ForestGEO plots. In [version 0.0.1.9000, 6 March 2025](https://github.com/ropensci/allodb/commit/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33), I count 570 equations. The [default selection](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/new_equations.R#L62-L84) includes 418 for total AGB and 59 for the tree above the stump. Check that the component definitions are compatible. We can add tropical equations. [`get_biomass()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L81-L88) takes diameter in cm, genus, species and site coordinates. It has no arguments for individual heights or wood densities.
 
-The [last commit I found](https://github.com/ropensci/allodb/commit/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33) was 6 March 2025 (0.0.1.9000). I would pin it and check coverage for the target species. Resampling equations to fit a curve does not quantify all the uncertainty in a plot total.
+How does `allodb` use them? [`weight_allom()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/weight_allom.R#L75-L209) weights equations by sample size, climate and taxonomy. [`resample_agb()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/resample_agb.R#L73-L122) uses those weights to decide how many diameters to simulate within each equation's range. It sets its own seed. Following [Piponiot's proposal](https://github.com/ropensci/allodb/issues/118), [`est_params()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/est_params.R#L60-L89) then fits **one new curve** $a D^b$ per taxon and location to the simulated diameters and masses. The code [changed to nonlinear least squares](https://github.com/ropensci/allodb/commit/3e0fb46f1d7df827047169c784794e79398c7695) after [problems with large trees](https://github.com/ropensci/allodb/issues/120). The [paper (p. 333)](https://harvardforest1.fas.harvard.edu/publications/pdfs/Gonzalez%E2%80%90Akre_MethodsEcolEvol_2022.pdf#page=4) and the [help for `get_biomass()`](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L19-L27) still describe a log-log regression.
 
-I checked the height calculation above with the CRAN source of `computeAGB()` and ran [the SCBI example](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L60-L66) with `allodb`. These are small checks of inputs and units. Neither validates predictions against harvested trees. They are disabled here to avoid requiring both packages for the evaluation.
+Does this matter when there is only one equation? I use a fictitious one below. The name *Ceiba pentandra* only supplies a taxon for the test.
 
 ```{r}
-#| label: biomass-package-checks
+#| label: biomass-allodb-equation
 #| eval: false
-# The workshop stem above gives 0.90417 Mg.
-BIOMASS::computeAGB(D = D, WD = rho, H = H)
+nrow(allodb::equations)
+table(allodb::new_equations()$dependent_variable)
 
-# All 1,209 stems in the Lauraceae example returned finite values in kg.
+# The SCBI example with the default equations
 lau <- subset(allodb::scbi_stem1, Family == "Lauraceae")
 kg <- allodb::get_biomass(dbh = lau$dbh, genus = lau$genus,
                           species = lau$species, coords = c(-78.2, 38.9))
 c(stems = nrow(lau), estimated = sum(is.finite(kg)))
+
+# Keep only the test equation. Diameter in cm, dry mass in kg.
+d <- c(10, 30, 50, 80)
+site <- c(-79.85, 9.15)
+eq <- allodb::new_equations(
+	new_taxa = "Ceiba pentandra", new_coords = site,
+	new_allometry = "0.1 * dbh^2 + 0.002 * dbh^3",
+	new_min_dbh = 5, new_max_dbh = 100, new_sample_size = 100
+)
+eq <- subset(eq, equation_id == "new1")
+direct <- 0.1 * d^2 + 0.002 * d^3
+fit <- allodb::get_biomass(d, rep("Ceiba", 4), site,
+                           rep("pentandra", 4), new_eqtable = eq)
+data.frame(d, direct, fit)
+allodb::est_params("Ceiba", site, "pentandra", eq)$sigma
 ```
+
+All 1,209 stems in the [SCBI example](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/get_biomass.R#L60-L66) gave finite estimates in **kg per stem**. In the second example the supplied equation cannot be represented exactly by a single power function. At 10 cm the direct estimate is **12 kg** and the fitted one **7.65 kg**. With one deterministic equation and no measurement error in the input, the fit still gives `sigma` = 8.14 kg. The [fitting code](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/est_params.R#L78-L85) also perturbs one simulated mass by 1% when there is only one equation.
+
+```{r}
+#| label: biomass-allodb-pair
+#| eval: false
+# Two equations with the same taxon, climate, range and sample size
+pair <- rbind(eq, eq)
+pair$equation_id <- c("new1", "new2")
+pair$equation_allometry <- c("0.1 * dbh^2", "0.2 * dbh^2")
+try(allodb::get_biomass(30, "Ceiba", site, "pentandra", pair))
+
+# One equation per species, with different sample sizes
+pair$equation_taxa[2] <- "Ceiba speciosa"
+pair$sample_size[2] <- 300
+allodb::get_biomass(c(30, 30), rep("Ceiba", 2), site,
+                    c("pentandra", "speciosa"), pair)
+```
+
+The first call failed in this version. With equal weights, [the resampling step](https://github.com/ropensci/allodb/blob/1cfe846eb4fd32e7561dcc2dd7a932354b2b3b33/R/resample_agb.R#L87-L122) produced 10,000 equation identifiers and only 5,000 diameters. In the second call, applying each species' own equation would give 90 and 180 kg. I got 147.76 kg for both with this two-row table. Adding equations to the table does not guarantee their exclusive use for the target species.
+
+The weights control the fit. They do not estimate the probability that an equation is correct. Likewise, `sigma` describes scatter around the fitted curve in the simulated data. It cannot by itself give a prediction interval for an observed stem.
+
+## What does GEO-TREES add?
+
+The [GEO-TREES inventory workflow of 17 December 2026](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/README.md) implements much of the original ForestGEO proposal. A site has a default equation. In [stem mode](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/04_agb_stem.R#L5-L34) we can enable `stem_allometry` and specify exceptions in the `agb_allometry` column, e.g. [for palms](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/func.R#L1184-L1192). The workflow [checks the names and replaces the default estimates using `agbAllomMean()`](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/04_agb_stem.R#L46-L97). For [simulations](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/07_agb_mc.R#L284-L347) it groups records by equation and puts the results back in the original rows. This assigns **one equation per stem**. Comparing several plausible equations for the same stem requires separate runs.
+
+The project pins [`BIOMASS` 3.1, commit `462eeb6`, on a separate branch](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/renv.lock#L29-L99). In this version [`AGBmonteCarlo()`](https://github.com/umr-amap/BIOMASS/blob/462eeb6b49ba0fbe00bf63f0900f1e083f893f1d/R/AGBmonteCarlo.R#L302-L328) accepts a formula using any of diameter, height and wood density via `fitted_allom`. [`computeAGB()`](https://github.com/umr-amap/BIOMASS/blob/462eeb6b49ba0fbe00bf63f0900f1e083f893f1d/R/computeAGB.R#L98-L115) still uses Chave et al. (2014). The [GEO-TREES template](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/templates/param.yaml#L73-L127) also accepts the units, residual error and [joint coefficient draws or a covariance matrix](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/func.R#L1428-L1479). The [workflow converts to Mg](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/func.R#L1219-L1262). When calling the package directly we must do that ourselves.
+
+```{r}
+#| label: biomass-geotrees-equations
+#| eval: false
+# The same test equation, expressed in Mg
+set.seed(37)
+d <- c(10, 30, 50, 80)
+model <- list(
+	formula = ~ (a * D^2 + b * D^3) / 1000,
+	parameters = data.frame(a = 0.1, b = 0.002, sigma = 0),
+	link = "identity"
+)
+x <- BIOMASS::AGBmonteCarlo(D = d, fitted_allom = model, n = 1000)
+1000 * rowMeans(x$AGB_simu)
+
+# Two 30 cm stems share one uncertain coefficient.
+model$formula <- ~ a * D^2 / 1000
+a <- rep(c(0.1, 0.2), each = 500)
+model$parameters <- data.frame(a = a, sigma = 0)
+x <- BIOMASS::AGBmonteCarlo(D = c(30, 30), fitted_allom = model, n = 1000)
+table(1000 * colSums(x$AGB_simu))
+```
+
+With fixed parameters and no residual error the first call reproduces 12, 144, 500 and 1,664 kg. In the second I deliberately use two equally frequent values of $a$. Each stem weighs 90 or 180 kg. The totals are **180 or 360 kg**, 500 times each. A total of 270 kg would imply different coefficients for the two stems in the same simulation. This is why we need to sum stems **within each simulation** before calculating an interval.
+
+With lognormal errors the [GEO-TREES configuration](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/templates/param.yaml#L73-L88) takes the median on the original scale. [GEO-TREES takes its logarithm](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/func.R#L1533-L1543) before calling the [package](https://github.com/umr-amap/BIOMASS/blob/462eeb6b49ba0fbe00bf63f0900f1e083f893f1d/R/AGBmonteCarlo.R#L302-L328) with `link = "log"`. Check whether the published coefficients already include the correction for the mean to avoid applying it twice. I tested the formula interface and the conversion to Mg, without running the full workflow.
 
 ## What are the networks using?
 
-| Evidence of use               | Implication for fgeo2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Evidence of use | Implication for fgeo2 |
 |:----------------------|:------------------------------------------------|
-| **ForestGEO and Smithsonian** | [Morreale, Muller-Landau and Anderson-Teixeira's 2023 workbook](https://github.com/forestgeo/tutorials/blob/23f4cb2749c049b01d05a4e2ce485bf033d45959/Biomass-Calculations/Biomass%20Calculations%20Workbook.Rmd#L175-L218) already demonstrates both packages. The [SCBI plot summaries](https://github.com/SCBI-ForestGEO/SCBI-ForestGEO-Data/blob/9c6437afed3da292741840ab5ce327a4b54eff98/summary_data/README.md#L3-L13) use `allodb`. The [script](https://github.com/SCBI-ForestGEO/SCBI-ForestGEO-Data/blob/9c6437afed3da292741840ab5ce327a4b54eff98/R_scripts/Calculate_Biomass.R#L39-L58) then rounds Mg and converts to carbon. Keep those decisions explicit and retain unrounded dry mass.                                                                                                                                                                                                                                                                                                 |
-| **GEO-TREES**                 | The [inventory workflow, 7 December 2026](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/README.md) includes a [ForestGEO import template](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/network_conv/forestgeo.R#L5-L27) and [options for local allometries and multistem trees](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/04_agb_stem.R#L5-L34). It calls [`computeAGB()`](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/04_agb_stem.R#L76-L95) and [`AGBmonteCarlo()`](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/07_agb_mc.R#L297-L323) using [a specific BIOMASS 3.1 branch](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/renv.lock#L29-L99). Installing the CRAN release alone will not reproduce that workflow. |
-| **ATFS and ForestPlots**      | [ATFS DataHarmonization](https://github.com/Alliance-for-Tropical-Forest-Science/DataHarmonization/blob/f9fb395e7aae12343fcd8f7cc5d4f29fd42281b7/NAMESPACE) covers inventory corrections. [AfriTRON](https://www.alliancetropicalforestscience.net/about1.html) investigators used [`BiomasaFP`](https://github.com/ForestPlots/BiomasaFP/blob/929adadecccfae16fc8a4a62e798448d655fd04d/R/CalcAGB.r#L1-L30) for stocks and fluxes and `BIOMASS` for sensitivity analysis ([Bennett et al. 2021, Methods](https://pmc.ncbi.nlm.nih.gov/articles/PMC8166131/)). The [current version, 0.3.0](https://github.com/ForestPlots/BiomasaFP/blob/929adadecccfae16fc8a4a62e798448d655fd04d/DESCRIPTION), accepts other equations and expects ForestPlots fields. I could not verify an ATFS-wide choice of estimator.                                                                                                                                                                                          |
+| **ForestGEO and Smithsonian** | [Morreale, Muller-Landau and Anderson-Teixeira's 2023 workbook](https://github.com/forestgeo/tutorials/blob/23f4cb2749c049b01d05a4e2ce485bf033d45959/Biomass-Calculations/Biomass%20Calculations%20Workbook.Rmd#L175-L218) already demonstrates both packages. The [SCBI plot summaries](https://github.com/SCBI-ForestGEO/SCBI-ForestGEO-Data/blob/9c6437afed3da292741840ab5ce327a4b54eff98/summary_data/README.md#L3-L13) use `allodb`. The [script](https://github.com/SCBI-ForestGEO/SCBI-ForestGEO-Data/blob/9c6437afed3da292741840ab5ce327a4b54eff98/R_scripts/Calculate_Biomass.R#L39-L58) then rounds Mg and converts to carbon. Keep those decisions explicit and retain unrounded dry mass. |
+| **GEO-TREES** | The [ForestGEO import template](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/network_conv/forestgeo.R#L5-L27) starts with one census and one row per stem. It requires local decisions about codes. The [inventory settings](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/templates/param.yaml#L18-L33) provide a useful checklist for recording those decisions. |
+| **ATFS and ForestPlots** | [ATFS DataHarmonization](https://github.com/Alliance-for-Tropical-Forest-Science/DataHarmonization/blob/f9fb395e7aae12343fcd8f7cc5d4f29fd42281b7/NAMESPACE) covers inventory corrections. [AfriTRON](https://www.alliancetropicalforestscience.net/about1.html) investigators used [`BiomasaFP`](https://github.com/ForestPlots/BiomasaFP/blob/929adadecccfae16fc8a4a62e798448d655fd04d/R/CalcAGB.r#L1-L30) for stocks and fluxes and `BIOMASS` for sensitivity analysis ([Bennett et al. 2021, Methods](https://pmc.ncbi.nlm.nih.gov/articles/PMC8166131/)). The [current version, 0.3.0](https://github.com/ForestPlots/BiomasaFP/blob/929adadecccfae16fc8a4a62e798448d655fd04d/DESCRIPTION), accepts other equations and expects ForestPlots fields. I could not verify an ATFS-wide choice of estimator. |
 
 [CREAF's `IFNallometry` 0.0.3](https://github.com/emf-creaf/IFNallometry/blob/b124494f0f55ee822e174450840958f4c5cb5f96/R/IFNbiomass.R#L1-L30) has separate equations for components of Spanish inventory trees and applies expansion factors to give kg/ha. This is a useful example when branch mass is needed. Its equations cannot be assumed to apply elsewhere.
 
@@ -419,19 +515,22 @@ c(stems = nrow(lau), estimated = sum(is.finite(kg)))
 
 For an inventory, assign the mass of each included tree to its mapped position. This answers how much biomass belongs to trees rooted in the quadrat. [Issue 9](https://github.com/gabrielareto/fgeo2/issues/9) raises another question for comparison with LiDAR. How much material is above the quadrat, including branches from trees rooted outside it?
 
-The GEO-TREES template [uses individual stems, a 10 cm threshold for biomass density and no crown allocation](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/templates/param.yaml#L18-L33). The optional [crown calculation](https://github.com/GEO-TREES/INV_processing/blob/936865ec8c9cd22a6ee3c8d1945d3bd512847930/07_agb_mc.R#L625-L643) spreads total AGB across modelled circular crowns. Estimating the mass physically above a quadrat would require accounting for crowns extending both into and out of it. I leave that question for the comparison with remote sensing data.
+The GEO-TREES [template](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/templates/param.yaml#L18-L33) uses individual stems, a 10 cm threshold for biomass density and no crown allocation. The [optional calculation](https://github.com/GEO-TREES/INV_processing/blob/b437d8d9aa3982b29cd8e8bcc418b49c1895f122/07_agb_mc.R#L625-L643) spreads AGB across circular crowns and redistributes any share outside the plot back inside. This preserves the inventory total. To estimate the mass physically above the plot we would need to account for mass crossing in either direction, including contributions from trees rooted outside. I leave this for comparisons with remote sensing data.
 
 # Recommendation
 
-**I would use `BIOMASS` or `allodb` directly in a worked example and retire the nine CTFS stock and lookup functions once the checks below are complete.** The most useful idea to keep from `fgeo.biomass` is that a user should be able to trace an estimate back to the original census record and see which equation was used.
+**Keep the choice of equation visible in one tutorial. Delegate the calculations where the methods agree.** I would retire the nine CTFS stock and lookup functions after the checks below. A common wrapper and a dependency on the GEO-TREES branch would add work with little benefit for this example.
 
-**The case for keeping the calculation in-house.** ForestGEO can guarantee what an exported `agb` means, reproduce an older estimate and adapt the calculation to site codes, damage surveys and local equations. The investment could be justified if several sites need the same calculation at every census. A stable implementation would also give the people developing and validating the methods a citable product. A package that returns a vector of masses solves only part of that problem.
+ForestGEO has good reasons to control what an exported `agb` means, how we treat damaged trees and how to reproduce a previous estimate. The loss of `master_tidy()` illustrates the cost of maintaining an interface to another team's code. The most useful idea from `fgeo.biomass` and GEO-TREES is to record which equation applies to each stem and why.
 
-**The case for delegation.** The team developing `fgeo.biomass` had already delegated the tropical calculation. Maintaining another interface still required keeping up with changes in the underlying packages. The loss of `master_tidy()` illustrates the cost. A tutorial can show the package call, the choice of equation and the conversion to Mg together.
+**One worked example with BCI census 1 and the [species table](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/data_examples/README.md#L36-L50) should suffice.**
 
-**What fgeo2 should cover.** ForestGEO should own the census decisions and the checks. For now, one worked example should be enough. Start with the BCI stem records and [species table](https://github.com/gabrielareto/fgeo2/blob/58d9f6d1a5affdfa80f58f5828f5ae1f2bb18f4b/data_examples/README.md#L36-L50). Preserve supplied estimates, stem and tree IDs, and row order. Record exclusions, the density actually used, its source, height assumptions and equation version. Show the sum by tree and one example by quadrat, using the mapped position of the trunk. Check that the stem, tree and quadrat totals agree for the same set of records before dividing by horizontal hectares. Report both stem coverage and the basal area of excluded stems.
+1.  Preserve the census values, stem and tree IDs and row order. Record eligibility, diameter in cm, density and source, height assumptions, equation and version. The census alone supplies neither wood density nor total height. Document the density lookup and a defensible height or climate option.
+2.  Assign a site default and show one justified exception by taxon or growth form. Use the CRAN version of `BIOMASS` where Chave et al. (2014) applies. Evaluate a chosen local equation directly. For temperate or boreal sites, point to `allodb` when we want a curve fitted to several sources. Save the selected equations and fitted coefficients.
+3.  Compare a second plausible equation on the same stems within both calibration ranges. Keep one estimate per stem per scenario in common units. Report the difference as sensitivity to equation choice. Show uncertainty conditional on one model for a small set of stems with documented error assumptions. Sum the simulated masses within each draw.
+4.  Sum stems by tree, flag incomplete trees and check the totals against the original stems and one example grouped by trunk location in quadrats. Divide by horizontal area in hectares to obtain Mg/ha. Report the number and basal area of excluded stems where diameters are available.
 
-The census alone supplies neither wood density nor total height. Before deprecation, demonstrate a documented density assignment and a defensible height or climate option. To claim historical agreement we also need the actual legacy inputs and matched reference outputs. I would reconsider a small shared function if several sites repeatedly need the same nontrivial operation, or retain a legacy route if a current production user needs exact recalculation.
+Before retirement, verify the example and check for active database users. Exact historical reproduction would require the original inputs and matched reference outputs. Retain a legacy route if a production user needs it. If several sites need uncertainty estimates for custom equations, I would first test the GEO-TREES approach with their data before considering new fgeo2 code.
 
 # Due diligence for fgeo2
 
